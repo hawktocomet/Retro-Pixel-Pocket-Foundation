@@ -308,3 +308,31 @@ These observations strongly support a U-Boot charging display path, making Linux
 - Only Green with a separate development card may eventually be used for physical validation. Blue and Purple remain frozen. No hardware writes, new source modifications or deployment occurred during this investigation.
 
 The stock executable and DTB are reference material only; this document does not distribute them. The pinned public driver source retains its original licensing; a complete licensing/provenance audit remains open.
+
+## 9. Cross-project evidence recovered — 2026-12-14
+
+The owner remembered that KiddOS Music Pocket Mode had required repeated investigation into physical backlight shutdown. This provides an important missing experimental constraint for section 6.
+
+Sources:
+
+- [KiddOS Phase 4.5 handoff, pinned revision](https://github.com/hawktocomet/Retro-KiddOS/blob/d9ae07a81f0152299a4ec1cff558d61a3bdfb1fe/docs/PHASE4.5-HANDOFF.md), including final physical acceptance and the reproducible DTB correction.
+- Historical local investigation, recovered read-only by the owner: `KiddOS-release-christmas-2026/build/backlight-investigation-20261206/INVESTIGATION.md`, sections E0/E1/E2, boot-logo fade evidence, unmodified control build, and native suspend/regulator ownership (lines 1–87, 112–136). This earlier checkpoint predates final acceptance. The local archive is evidence, not a required private build input for Foundation.
+
+### Observed results and their limits
+
+- Original Linux DTB: the owner reported that writing bl_power=4 brightened the screen. On the inverted-polarity candidate, the owner reported no visible change entering Pocket Mode even though sysfs accepted the write and returned 4. No PWM debug sample was captured during that particular pocketed interval.
+- A separate framebuffer blank experiment measured inverse PWM with duty zero and no enabled marker, while the connector remained On and panel/backlight regulators remained enabled. MPV playback time advanced. There was no optical or acoustic observation during that experiment; it is not direct proof of the physical pin state.
+- The Linux driver source explains why PWM-only blanking could fail: pwm-backlight had no real supply reference, while the DSI panel owned LDO1. Full panel unprepare also affects amp_en_gpio and vcc5v_en_gpio, so it is not a suitable audio-preserving solution. System suspend is also unsuitable.
+- An experimental keep-PWM-enabled-at-zero-duty kernel encountered a boot failure and a visible boot-logo fade. No retained evidence proved the precise cause or execution stage of the failed boot.
+- The later accepted solution renamed LDO1 to vcc_bl, removed the panel's raw backlight2v8_supply property, and added power-supply referencing LDO1 to /backlight. The name change prevents the old Linux panel driver's fallback regulator-name lookup from retaining a real enable reference. The accepted Linux DTB also carried the earlier inverted PWM flag and ascending brightness table (1..99). The handoff records physical extinction/restoration with music playing using the original stock kernel and corrected Linux DTB. U-Boot firmware and DTB were not changed.
+- Accepted Linux DTB SHA-256: `72a9e2edb56ddf5f1fb9d96c67278597683b1a5944fbdfa9462f0c3cfd1bd782`. Pre-correction inverted-polarity baseline SHA-256: `6344e58484e48881b68f63ed05904f91177ada3c5c3364e723b620eee20c300e`. Original stock KERNEL SHA-256: `3d93a7e8a2bd3e5b5a378ec8e0fcb841a85e9af1f95f62307bf41dc6629329be`.
+
+### Revised U-Boot hypothesis
+
+A running PWM waveform may not be necessary for illumination on this board. The historical Linux optical results and the final regulator-ownership fix suggest that enabling LDO1 and the relevant GPIO states may suffice to illuminate the backlight with PWM inactive or unconfigured. That is consistent with stock U-Boot's observed LDO1 enable during prepare and absence of explicit backlight enable during the Rockchip panel lifecycle. This is a hypothesis, not proof of the U-Boot pin state, waveform, electrical topology, or exact boot-stage activation mechanism. The earlier Linux framebuffer test did not simultaneously measure optical illumination and PWM debug state. Do not transplant the Linux regulator ownership change into U-Boot or add speculative PWM writes.
+
+### Kernel investigation lead
+
+The prior notes identify the candidate Linux 4.4.189 source as [rtosmos/rk3326_linux, commit 6095faa02fa1b245a83c30d7a4097f8f354ddc32](https://github.com/rtosmos/rk3326_linux/tree/6095faa02fa1b245a83c30d7a4097f8f354ddc32). Historical build used Arm GNU Toolchain 13.2.rel1 (GCC 13.2.1), preserved stock initramfs gzip, exFAT injection from branch old, and a firmware-recipe-derived configuration. Two fresh outputs of an unmodified-driver control build matched SHA-256 `8c6ec83f20af82fd8657f3186210ed63190673d0182550b79d8eaecc404c2aae`; the later handoff records that control as independently boot-tested. This is not a byte-identical stock kernel nor a source-reproduced initramfs. Recover and independently verify recipe, dependencies, config, toolchain, input hashes, licensing and build steps in the future Linux chapter instead of repeating the earlier investigation.
+
+No new console access, firmware deployment or source changes were made while recovering these historical records.
