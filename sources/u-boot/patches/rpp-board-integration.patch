@@ -1,0 +1,87 @@
+diff --git a/arch/arm/dts/Makefile b/arch/arm/dts/Makefile
+index 1dacb09..aebc70f 100644
+--- a/arch/arm/dts/Makefile
++++ b/arch/arm/dts/Makefile
+@@ -52,7 +52,8 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += \
+ 	rv1108-evb.dtb \
+ 	rg351p-uboot.dtb \
+ 	rg351v-uboot.dtb \
+-	rg351mp-uboot.dtb
++	rg351mp-uboot.dtb \
++	rppocket-uboot.dtb
+ dtb-$(CONFIG_ARCH_MESON) += \
+ 	meson-gxbb-odroidc2.dtb
+ dtb-$(CONFIG_TEGRA) += tegra20-harmony.dtb \
+diff --git a/cmd/hwrev.c b/cmd/hwrev.c
+index f1d945f..dbb9189 100755
+--- a/cmd/hwrev.c
++++ b/cmd/hwrev.c
+@@ -8,59 +8,23 @@
+ #include <command.h>
+ #include <adc.h>
+ 
+-#define check_range(min,max,val) (val > 0 && val > min && val < max ? 1 : 0)
+-
+ int do_hwrev(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+ {
+-	unsigned int hwrev_adc, hwdet_adc;
++	unsigned int hwrev_adc;
+ 
+ 	if (adc_channel_single_shot("saradc", 0, &hwrev_adc)) {
+ 		printf("board hw rev failed\n");
+ 		return CMD_RET_FAILURE;
+ 	}
+-	if (adc_channel_single_shot("saradc", 2, &hwdet_adc)) {
+-		printf("board hw det failed\n");
+-		return CMD_RET_FAILURE;
+-	}
+-	/* RG351MP */
+-	if (check_range(146, 186, hwrev_adc)) {
+-		env_set("hwrev", "rg351mp");
+-		env_set("dtb_uboot", "rg351mp-uboot.dtb");
+-		env_set("dtb_kernel", "rk3326-rg351mp-linux.dtb");
+-	}
+-	/* RG351V and D007*/
+-	else if (check_range(494, 534, hwrev_adc)) {
+-		if (check_range(600, 1100, hwdet_adc)) {
+-			env_set("hwrev", "d007");
+-			env_set("dtb_uboot", "rk3326-d007-linux.dtb");
+-			env_set("dtb_kernel", "rk3326-d007-linux.dtb");
+-		}
+-		else {
+-			env_set("hwrev", "rg351v");
+-			env_set("dtb_uboot", "rg351v-uboot.dtb");
+-			env_set("dtb_kernel", "rk3326-rg351v-linux.dtb");
+-		}
+-	}
+-	/* RG351P */
+-	else if (check_range(655, 695, hwrev_adc)) {
+-		env_set("hwrev", "rg351p");
+-		env_set("dtb_uboot", "rg351p-uboot.dtb");
+-		env_set("dtb_kernel", "rk3326-rg351p-linux.dtb");
+-	}
+-	/* XU10 */
+-	else if (check_range(1000, 1050, hwrev_adc)) {
+-		env_set("hwrev", "xu10");
+-		env_set("dtb_uboot", "rg351mp-uboot.dtb");
+-		env_set("dtb_kernel", "rk3326-xu10-linux.dtb");
+-	}
+-	/* Unknown */
+-	else {
+-		env_set("hwrev", "rg351mp");
+-		env_set("dtb_uboot", "rg351mp-uboot.dtb");
+-		env_set("dtb_kernel", "rk3326-rg351mp-linux.dtb");
+-	}
++
++	/* RPP retains RG351MP board behavior. */
++	env_set("hwrev", "rg351mp");
++	env_set("dtb_uboot", "rppocket-uboot.dtb");
++	env_set("dtb_kernel", "rk3326-rppocket_v6_0-linux.dtb");
++
+ 	printf("adc0 (hw rev) %d\n", hwrev_adc);
+-printf("Model = %s\n",env_get("hwrev"));
++	printf("Model = %s\n", env_get("hwrev"));
++
+ 	return CMD_RET_SUCCESS;
+ }
+ 
