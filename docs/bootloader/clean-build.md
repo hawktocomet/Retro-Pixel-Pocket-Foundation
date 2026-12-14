@@ -1,6 +1,6 @@
 # Chapter 1.11 — Independent clean build
 
-Status: proposed procedure, source bundle published; execution and physical validation pending as of 2026-12-14. This supersedes the incremental compilation steps for the purpose of building the final functional U-Boot. See [physical validation](physical-validation.md) for the reference artifact and test record.
+Status: clean source reconstruction, compilation and physical functional validation passed on Green on 2026-12-14 (experiments 344–350). Second-build binary repeatability and independent-host validation are deferred. This supersedes the incremental compilation steps for the purpose of building the final functional U-Boot. See [physical validation](physical-validation.md) for the reference artifact and test record.
 
 ## Scope and inputs
 
@@ -38,7 +38,7 @@ cp "$BUNDLE/rppocket-uboot.dts" "$SRC/arch/arm/dts/rppocket-uboot.dts" &&
 git -C "$SRC" diff --check
 
 git -C "$SRC" status --short
-git -C "$SRC" diff --binary HEAD | cmp - "$BUNDLE/uboot.patch"
+git -C "$SRC" diff --binary --abbrev=7 HEAD | cmp - "$BUNDLE/uboot.patch"
 cmp "$BUNDLE/rppocket-uboot.dts" "$SRC/arch/arm/dts/rppocket-uboot.dts"
 ```
 
@@ -65,14 +65,14 @@ export KBUILD_BUILD_USER=foundation KBUILD_BUILD_HOST=foundation
 
 On Arch, additionally preserve pacman -Q output in the local evidence directory if useful; a full installed-package list is not a minimal dependency manifest.
 
-## 4. Two clean output builds
+## 4. Clean output build (optional second build for repeatability)
 
-Use the exact validated config, not a new defconfig. The compiler flags and EFI linker correction were required by the observed modern toolchain. Build both the raw executable and DTBs. Two independent empty output directories test build-output reproducibility under the same source tree, environment and host. A later independent-host build is a stronger test.
+Use the exact validated config, not a new defconfig. The compiler flags and EFI linker correction were required by the observed modern toolchain. Build both the raw executable and DTBs. Build A is the completed functional reproduction. To test binary repeatability later, change the loop to A B in a fresh workspace. Two independent empty output directories test repeatability under the same source tree, environment and host; an independent-host build is stronger.
 
 ```bash
 (
 set -e
-for label in A B; do
+for label in A; do
   BUILD="$REPRO/build-$label"
   mkdir "$BUILD"
   cp "$BUNDLE/build.config" "$BUILD/.config"
@@ -89,7 +89,7 @@ done
 
 If a build fails, inspect the first errors in its build.log and preserve the evidence. Do not silently change config or source to achieve success.
 
-## 5. Compare outputs
+## 5. Compare outputs (deferred A/B experiment)
 
 ```bash
 for f in u-boot.bin dts/dt-spl.dtb arch/arm/dts/rppocket-uboot.dtb; do
@@ -98,7 +98,7 @@ for f in u-boot.bin dts/dt-spl.dtb arch/arm/dts/rppocket-uboot.dtb; do
 done
 ```
 
-Expected DTB hashes based on prior verified builds:
+Expected DTB hashes, both confirmed by clean build A:
 
 - Embedded dt-spl.dtb: 25856b3a6f54d34c06aaad3c4daba3a845f728f79e199698fb9a3d0cd9e896ef
 - External rppocket-uboot.dtb: 9034973d2e5060201bd542c445131edddcf5e575b1dad1a2e207651f725ad6f3
@@ -117,3 +117,35 @@ Use [assembly and independent checks](bootloader-assembly.md) with build-A in pl
 Physical validation is a separate, explicitly authorized step on Green only. Preserve its working U-Boot container and DTB, confirm SD card identity, unmount its partitions, and verify the writes. The U-Boot container occupies 4 MiB starting at byte 8388608; never write the zero-MBR assembly over an existing partition table. Keep the known-good stock Linux environment and compare normal startup, first logo, charging display quality, timeout/wake, boot from charging mode and removal shutdown. Repeat cold boots. Record actual results and hashes before declaring completion.
 
 The full boot chain still uses proprietary early firmware inputs; this procedure does not establish a source-only bootloader or independently reproduced Linux system. Low-battery protection, failure paths, licensing, and independent-host reproducibility remain open.
+
+## 7. Observed clean-build results — 2026-12-14
+
+Experiments 344–347 cloned the published Foundation revision bf8b393 and a fresh upstream checkout at cc3640ed903c6ee62398da9f021ff9b2fed65b30. The four source checksums passed, and the upstream working tree was clean before patching. Applying the canonical patch and copying the DTS succeeded. The initial regenerated patch comparison differed at line 2 due to abbreviated Git object IDs; specifying --abbrev=7 made the entire patch match byte-for-byte. The DTS matched, and the expected seven modified tracked files and one untracked DTS were present.
+
+Environment: SOURCE_DATE_EPOCH=1789939644, LC_ALL=C, TZ=UTC, KBUILD_BUILD_USER=foundation, KBUILD_BUILD_HOST=foundation. Reported tools: GCC cross 16.2.0, GNU ld 2.47, native GCC 16.2.1 20260810, GNU Make 4.4.1, DTC 1.8.1, Python 3.14.8.
+
+Experiment 348 verified configuration equality after olddefconfig and compiled u-boot.bin and dtbs successfully in a fresh output directory. Experiment 349 used the published assembly tool and existing previously validated IDB and trust artifacts. No fresh early firmware reconstruction was performed in this run. The observed outputs were:
+
+| Artifact | SHA-256 |
+| --- | --- |
+| u-boot.bin | 7fe095895587b82101a113e82c66219c5e5c13723705122bcc9042b947d34bc9 |
+| dts/dt-spl.dtb | 25856b3a6f54d34c06aaad3c4daba3a845f728f79e199698fb9a3d0cd9e896ef |
+| arch/arm/dts/rppocket-uboot.dtb | 9034973d2e5060201bd542c445131edddcf5e575b1dad1a2e207651f725ad6f3 |
+| uboot.img | 254657adf602af05de5e477ad5acfbd310594e9400384d05d29a45d7f31c10c9 |
+| bootloader-region.img | 1ef51eb4ca492d944e27d69b10864d98ce1942d950c43b113cbf83312124f177 |
+
+Both DTBs matched the prior reference hashes. The raw executable differed from the original physical-pass binary; the precise contributors to the difference were not investigated. The second build was deliberately deferred to prioritize functional reproduction over byte-for-byte repeatability.
+
+Experiment 350 replaced only the 4 MiB U-Boot container on Green's existing expanded SD card at byte offset 8388608 and verified the entire written container with cmp. The reconstructed external DTB already installed on the card had the same recorded hash as the clean-built DTB. Stock Linux kernel and userspace remained in place.
+
+User-reported physical acceptance of the clean build:
+
+- Normal startup and first Retro Pixel boot logo: pass.
+- Linux startup: pass.
+- Charging animation while powered off: pass.
+- Charging screen timeout and restoration: pass.
+- Shutdown on charger removal during charging mode: pass.
+
+Functional reproduction from the published U-Boot source bundle is established on the development host. A second clean build, independent-host build, full early-firmware rebuild in the fresh workspace, low-battery testing, repeated cold-boot qualification and licensing review remain open. The final physical test was not a fresh first-boot partition expansion test. No independent Linux build is claimed.
+
+Chapter 1 is complete at its functional milestone. Chapter 2 will investigate the Linux kernel.
