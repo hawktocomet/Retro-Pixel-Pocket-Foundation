@@ -1,0 +1,551 @@
+diff --git a/arch/arm/dts/Makefile b/arch/arm/dts/Makefile
+index 1dacb09..aebc70f 100644
+--- a/arch/arm/dts/Makefile
++++ b/arch/arm/dts/Makefile
+@@ -52,7 +52,8 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += \
+ 	rv1108-evb.dtb \
+ 	rg351p-uboot.dtb \
+ 	rg351v-uboot.dtb \
+-	rg351mp-uboot.dtb
++	rg351mp-uboot.dtb \
++	rppocket-uboot.dtb
+ dtb-$(CONFIG_ARCH_MESON) += \
+ 	meson-gxbb-odroidc2.dtb
+ dtb-$(CONFIG_TEGRA) += tegra20-harmony.dtb \
+diff --git a/board/rockchip/odroidgoa/odroidgoa.c b/board/rockchip/odroidgoa/odroidgoa.c
+index b005c27..3999bb5 100644
+--- a/board/rockchip/odroidgoa/odroidgoa.c
++++ b/board/rockchip/odroidgoa/odroidgoa.c
+@@ -221,13 +221,12 @@ int rk_board_late_init(void)
+ 	}
+ 
+ #ifdef CONFIG_DM_CHARGE_DISPLAY
+-	if (odroid_check_dcjack() &&
+-		(CMD_RET_SUCCESS != run_command("fatload mmc 1:1 $loadaddr manufacture", 0)))
++	if ((CMD_RET_SUCCESS != run_command("fatload mmc 1:1 $loadaddr manufacture", 0)))
+ 		charge_display();
+ #endif
+ 
+ 	/* show boot logo and version */
+-	//lcd_show_logo();
++	lcd_show_logo();
+ 	//lcd_setfg_color("amber");
+ 	//lcd_printf(0, 18 + disp_offs, 1, " %s", U_BOOT_VERSION);
+ 	//lcd_printf(0, 19 + disp_offs, 1, " %s %s", U_BOOT_DATE, U_BOOT_TIME);
+diff --git a/cmd/hwrev.c b/cmd/hwrev.c
+index f1d945f..dbb9189 100755
+--- a/cmd/hwrev.c
++++ b/cmd/hwrev.c
+@@ -8,59 +8,23 @@
+ #include <command.h>
+ #include <adc.h>
+ 
+-#define check_range(min,max,val) (val > 0 && val > min && val < max ? 1 : 0)
+-
+ int do_hwrev(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+ {
+-	unsigned int hwrev_adc, hwdet_adc;
++	unsigned int hwrev_adc;
+ 
+ 	if (adc_channel_single_shot("saradc", 0, &hwrev_adc)) {
+ 		printf("board hw rev failed\n");
+ 		return CMD_RET_FAILURE;
+ 	}
+-	if (adc_channel_single_shot("saradc", 2, &hwdet_adc)) {
+-		printf("board hw det failed\n");
+-		return CMD_RET_FAILURE;
+-	}
+-	/* RG351MP */
+-	if (check_range(146, 186, hwrev_adc)) {
+-		env_set("hwrev", "rg351mp");
+-		env_set("dtb_uboot", "rg351mp-uboot.dtb");
+-		env_set("dtb_kernel", "rk3326-rg351mp-linux.dtb");
+-	}
+-	/* RG351V and D007*/
+-	else if (check_range(494, 534, hwrev_adc)) {
+-		if (check_range(600, 1100, hwdet_adc)) {
+-			env_set("hwrev", "d007");
+-			env_set("dtb_uboot", "rk3326-d007-linux.dtb");
+-			env_set("dtb_kernel", "rk3326-d007-linux.dtb");
+-		}
+-		else {
+-			env_set("hwrev", "rg351v");
+-			env_set("dtb_uboot", "rg351v-uboot.dtb");
+-			env_set("dtb_kernel", "rk3326-rg351v-linux.dtb");
+-		}
+-	}
+-	/* RG351P */
+-	else if (check_range(655, 695, hwrev_adc)) {
+-		env_set("hwrev", "rg351p");
+-		env_set("dtb_uboot", "rg351p-uboot.dtb");
+-		env_set("dtb_kernel", "rk3326-rg351p-linux.dtb");
+-	}
+-	/* XU10 */
+-	else if (check_range(1000, 1050, hwrev_adc)) {
+-		env_set("hwrev", "xu10");
+-		env_set("dtb_uboot", "rg351mp-uboot.dtb");
+-		env_set("dtb_kernel", "rk3326-xu10-linux.dtb");
+-	}
+-	/* Unknown */
+-	else {
+-		env_set("hwrev", "rg351mp");
+-		env_set("dtb_uboot", "rg351mp-uboot.dtb");
+-		env_set("dtb_kernel", "rk3326-rg351mp-linux.dtb");
+-	}
++
++	/* RPP retains RG351MP board behavior. */
++	env_set("hwrev", "rg351mp");
++	env_set("dtb_uboot", "rppocket-uboot.dtb");
++	env_set("dtb_kernel", "rk3326-rppocket_v6_0-linux.dtb");
++
+ 	printf("adc0 (hw rev) %d\n", hwrev_adc);
+-printf("Model = %s\n",env_get("hwrev"));
++	printf("Model = %s\n", env_get("hwrev"));
++
+ 	return CMD_RET_SUCCESS;
+ }
+ 
+diff --git a/drivers/power/charge_animation.c b/drivers/power/charge_animation.c
+index 95e8064..847e77f 100644
+--- a/drivers/power/charge_animation.c
++++ b/drivers/power/charge_animation.c
+@@ -356,11 +356,8 @@ static void charge_show_bmp(int idx, struct udevice *fg)
+ 
+ 	/* show battery voltage level */
+ 	sprintf(cmd, "battery : %d.%d V", (battery / 1000), ((battery % 1000) / 100));
+-	lcd_setfg_color("grey");
+-	lcd_printf(0, 18 + disp_offs, 1, "%s", cmd);
+ 
+ 	sprintf(cmd, "current : %d mA", current_avg);
+-	lcd_printf(0, 19 + disp_offs, 1, "%s", cmd);
+ 
+ 
+ 	printf("charge_show_bmp end!\n");
+diff --git a/drivers/video/drm/rockchip_panel.c b/drivers/video/drm/rockchip_panel.c
+index e3a9e65..abeadf2 100644
+--- a/drivers/video/drm/rockchip_panel.c
++++ b/drivers/video/drm/rockchip_panel.c
+@@ -62,6 +62,13 @@ struct rockchip_panel_plat {
+ struct rockchip_panel_priv {
+ 	bool prepared;
+ 	bool enabled;
++	bool rpp_panel;
++	bool rpp_fault;
++	struct udevice *lcd1v8_supply;
++	struct udevice *lcd2v8_supply;
++	struct udevice *backlight2v8_supply;
++	struct gpio_desc vspn_gpio;
++	struct gpio_desc back_vcc_en_gpio;
+ 	struct udevice *power_supply;
+ 	struct udevice *backlight;
+ 	struct gpio_desc enable_gpio;
+@@ -273,6 +280,65 @@ static int rockchip_panel_send_dsi_cmds(struct mipi_dsi_device *dsi,
+ 	return 0;
+ }
+ 
++static int rpp_panel_unprepare(struct rockchip_panel *panel,
++			       bool send_exit);
++
++static int rpp_panel_prepare(struct rockchip_panel *panel)
++{
++	struct rockchip_panel_plat *plat = dev_get_platdata(panel->dev);
++	struct rockchip_panel_priv *priv = dev_get_priv(panel->dev);
++	struct mipi_dsi_device *dsi = dev_get_parent_platdata(panel->dev);
++	int ret;
++
++	ret = dm_gpio_set_value(&priv->reset_gpio, 1);
++	if (ret)
++		return ret;
++
++	ret = dm_gpio_set_value(&priv->vspn_gpio, 0);
++	if (ret)
++		return ret;
++
++	ret = regulator_set_value(priv->lcd2v8_supply, 2800000);
++	if (ret)
++		return ret;
++
++	ret = regulator_set_enable(priv->lcd2v8_supply, true);
++	if (ret)
++		return ret;
++
++	ret = regulator_set_value(priv->lcd1v8_supply, 1800000);
++	if (ret)
++		return ret;
++
++	ret = regulator_set_enable(priv->lcd1v8_supply,
++				   !plat->power_invert);
++	if (ret)
++		return ret;
++
++	mdelay(1000);
++
++	ret = dm_gpio_set_value(&priv->reset_gpio, 0);
++	if (ret)
++		return ret;
++
++	ret = regulator_set_value(priv->backlight2v8_supply, 2800000);
++	if (ret)
++		return ret;
++
++	ret = regulator_set_enable(priv->backlight2v8_supply, true);
++	if (ret)
++		return ret;
++
++	if (plat->on_cmds) {
++		ret = rockchip_panel_send_dsi_cmds(dsi, plat->on_cmds);
++		if (ret)
++			return ret;
++	}
++
++	priv->prepared = true;
++	return 0;
++}
++
+ static void panel_simple_prepare(struct rockchip_panel *panel)
+ {
+ 	struct rockchip_panel_plat *plat = dev_get_platdata(panel->dev);
+@@ -283,6 +349,22 @@ static void panel_simple_prepare(struct rockchip_panel *panel)
+ 	if (priv->prepared)
+ 		return;
+ 
++	if (priv->rpp_panel) {
++		if (priv->rpp_fault)
++			return;
++
++		ret = rpp_panel_prepare(panel);
++		if (ret) {
++			priv->rpp_fault = true;
++			printf("RPP panel: prepare failed: %d\n", ret);
++
++			ret = rpp_panel_unprepare(panel, false);
++			if (ret)
++				printf("RPP panel: rollback failed: %d\n", ret);
++		}
++		return;
++	}
++
+ 	if (priv->power_supply) {
+ #if defined(CONFIG_PLATFORM_ODROID_GOADV)
+ 		struct dm_regulator_uclass_platdata *uc_pdata;
+@@ -343,6 +425,66 @@ static void panel_simple_prepare(struct rockchip_panel *panel)
+ 	priv->prepared = true;
+ }
+ 
++static void rpp_panel_note_error(int *first, int ret)
++{
++	if (ret && !*first)
++		*first = ret;
++}
++
++static int rpp_panel_unprepare(struct rockchip_panel *panel,
++			       bool send_exit)
++{
++	struct rockchip_panel_plat *plat = dev_get_platdata(panel->dev);
++	struct rockchip_panel_priv *priv = dev_get_priv(panel->dev);
++	struct mipi_dsi_device *dsi = dev_get_parent_platdata(panel->dev);
++	int first = 0;
++
++	if (send_exit && plat->off_cmds)
++		rpp_panel_note_error(&first,
++			rockchip_panel_send_dsi_cmds(dsi, plat->off_cmds));
++
++	rpp_panel_note_error(&first,
++		backlight_disable(priv->backlight));
++
++	rpp_panel_note_error(&first,
++		regulator_set_enable(priv->backlight2v8_supply, false));
++
++	rpp_panel_note_error(&first,
++		dm_gpio_set_value(&priv->vspn_gpio, 1));
++
++	mdelay(10);
++
++	rpp_panel_note_error(&first,
++		dm_gpio_set_value(&priv->reset_gpio, 1));
++
++	if (plat->delay.reset)
++		mdelay(plat->delay.reset);
++
++	rpp_panel_note_error(&first,
++		dm_gpio_set_value(&priv->reset_gpio, 0));
++
++	rpp_panel_note_error(&first,
++		dm_gpio_set_value(&priv->back_vcc_en_gpio, 0));
++
++	rpp_panel_note_error(&first,
++		regulator_set_enable(priv->lcd1v8_supply,
++				     plat->power_invert));
++
++	rpp_panel_note_error(&first,
++		regulator_set_enable(priv->lcd2v8_supply, false));
++
++	if (plat->delay.unprepare)
++		mdelay(plat->delay.unprepare);
++
++	priv->prepared = false;
++	priv->enabled = false;
++
++	if (first)
++		priv->rpp_fault = true;
++
++	return first;
++}
++
+ static void panel_simple_unprepare(struct rockchip_panel *panel)
+ {
+ 	struct rockchip_panel_plat *plat = dev_get_platdata(panel->dev);
+@@ -353,6 +495,13 @@ static void panel_simple_unprepare(struct rockchip_panel *panel)
+ 	if (!priv->prepared)
+ 		return;
+ 
++	if (priv->rpp_panel) {
++		ret = rpp_panel_unprepare(panel, true);
++		if (ret)
++			printf("RPP panel: unprepare failed: %d\n", ret);
++		return;
++	}
++
+ 	if (plat->off_cmds) {
+ 		if (priv->cmd_type == CMD_TYPE_SPI)
+ 			ret = rockchip_panel_send_spi_cmds(panel->state,
+@@ -406,10 +555,14 @@ static void panel_simple_enable(struct rockchip_panel *panel)
+ 	if (priv->enabled)
+ 		return;
+ 
++	if (priv->rpp_panel &&
++	    (!priv->prepared || priv->rpp_fault))
++		return;
++
+ 	if (plat->delay.enable)
+ 		mdelay(plat->delay.enable);
+ 
+-	if (priv->backlight)
++	if (!priv->rpp_panel && priv->backlight)
+ 		backlight_enable(priv->backlight);
+ 
+ 	priv->enabled = true;
+@@ -423,7 +576,7 @@ static void panel_simple_disable(struct rockchip_panel *panel)
+ 	if (!priv->enabled)
+ 		return;
+ 
+-	if (priv->backlight)
++	if (!priv->rpp_panel && priv->backlight)
+ 		backlight_disable(priv->backlight);
+ 
+ 	if (plat->delay.disable)
+@@ -505,6 +658,109 @@ free_on_cmds:
+ 	return ret;
+ }
+ 
++static int rpp_panel_get_supply(struct udevice *dev,
++				const char *name, int voltage,
++				struct udevice **supply)
++{
++	struct dm_regulator_uclass_platdata *pdata;
++	int ret, len;
++
++	if (!dev_read_prop(dev, name, &len) || len != 4)
++		return -EINVAL;
++
++	ret = uclass_get_device_by_phandle(UCLASS_REGULATOR,
++					  dev, name, supply);
++	if (ret) {
++		printf("RPP panel: cannot get %s: %d\n", name, ret);
++		return ret;
++	}
++
++	pdata = dev_get_uclass_platdata(*supply);
++	if (!pdata || pdata->min_uV != voltage ||
++	    pdata->max_uV != voltage) {
++		printf("RPP panel: invalid voltage for %s\n", name);
++		return -EINVAL;
++	}
++
++	return 0;
++}
++
++static int rpp_panel_detect(struct udevice *dev)
++{
++	const char * const props[] = {
++		"lcd1v8_supply",
++		"lcd2v8_supply",
++		"backlight2v8_supply",
++		"vspn-en",
++		"back_vcc_en_gpio",
++	};
++	unsigned int i, found = 0;
++	int len;
++
++	for (i = 0; i < ARRAY_SIZE(props); i++) {
++		if (dev_read_prop(dev, props[i], &len))
++			found++;
++	}
++
++	if (!found)
++		return 0;
++
++	if (found != ARRAY_SIZE(props)) {
++		printf("RPP panel: incomplete configuration\n");
++		return -EINVAL;
++	}
++
++	if (dev_read_prop(dev, "power-supply", &len) ||
++	    dev_read_prop(dev, "backlight-supply", &len)) {
++		printf("RPP panel: conflicting supplies\n");
++		return -EINVAL;
++	}
++
++	return 1;
++}
++
++static int rpp_panel_get_gpios(struct udevice *dev,
++			       struct rockchip_panel_priv *priv)
++{
++	int ret, len;
++
++	if (!dev_read_prop(dev, "reset-gpios", &len) || len != 12 ||
++	    !dev_read_prop(dev, "vspn-en", &len) || len != 12 ||
++	    !dev_read_prop(dev, "back_vcc_en_gpio", &len) || len != 12)
++		return -EINVAL;
++
++	ret = gpio_request_by_name(dev, "reset-gpios", 0,
++				   &priv->reset_gpio, GPIOD_IS_OUT);
++	if (ret)
++		return ret;
++
++	ret = gpio_request_by_name(dev, "vspn-en", 0,
++				   &priv->vspn_gpio, GPIOD_IS_OUT);
++	if (ret)
++		goto free_reset;
++
++	ret = gpio_request_by_name(dev, "back_vcc_en_gpio", 0,
++				   &priv->back_vcc_en_gpio, GPIOD_IS_OUT);
++	if (ret)
++		goto free_vspn;
++
++	if (!(priv->reset_gpio.flags & GPIOD_ACTIVE_LOW) ||
++	    !(priv->vspn_gpio.flags & GPIOD_ACTIVE_LOW) ||
++	    !(priv->back_vcc_en_gpio.flags & GPIOD_ACTIVE_LOW)) {
++		ret = -EINVAL;
++		dm_gpio_free(dev, &priv->back_vcc_en_gpio);
++		goto free_vspn;
++	}
++
++	return 0;
++
++free_vspn:
++	dm_gpio_free(dev, &priv->vspn_gpio);
++free_reset:
++	dm_gpio_free(dev, &priv->reset_gpio);
++	return ret;
++}
++
+ static int rockchip_panel_probe(struct udevice *dev)
+ {
+ 	struct rockchip_panel_priv *priv = dev_get_priv(dev);
+@@ -513,6 +769,58 @@ static int rockchip_panel_probe(struct udevice *dev)
+ 	int ret;
+ 	const char *cmd_type;
+ 
++	ret = rpp_panel_detect(dev);
++	if (ret < 0)
++		return ret;
++
++	priv->rpp_panel = ret == 1;
++
++	if (priv->rpp_panel) {
++		int len;
++
++		if (dev_read_prop(dev, "enable-gpios", &len) ||
++		    dev_read_prop(dev, "rockchip,cmd-type", &len) ||
++		    !plat->on_cmds || !plat->off_cmds) {
++			printf("RPP panel: unsupported configuration\n");
++			return -EINVAL;
++		}
++
++		ret = rpp_panel_get_supply(dev, "lcd1v8_supply",
++					   1800000, &priv->lcd1v8_supply);
++		if (ret)
++			return ret;
++
++		ret = rpp_panel_get_supply(dev, "lcd2v8_supply",
++					   2800000, &priv->lcd2v8_supply);
++		if (ret)
++			return ret;
++
++		ret = rpp_panel_get_supply(dev, "backlight2v8_supply",
++					   2800000, &priv->backlight2v8_supply);
++		if (ret)
++			return ret;
++
++		if (priv->lcd1v8_supply == priv->lcd2v8_supply ||
++		    priv->lcd1v8_supply == priv->backlight2v8_supply ||
++		    priv->lcd2v8_supply == priv->backlight2v8_supply)
++			return -EINVAL;
++
++		ret = uclass_get_device_by_phandle(
++			UCLASS_PANEL_BACKLIGHT, dev,
++			"backlight", &priv->backlight);
++		if (ret)
++			return ret;
++
++		ret = rpp_panel_get_gpios(dev, priv);
++		if (ret) {
++			printf("RPP panel: GPIO acquisition failed: %d\n", ret);
++			return ret;
++		}
++
++		priv->cmd_type = CMD_TYPE_DEFAULT;
++		goto alloc_panel;
++	}
++
+ 	ret = gpio_request_by_name(dev, "enable-gpios", 0,
+ 				   &priv->enable_gpio, GPIOD_IS_OUT);
+ 	if (ret && ret != -ENOENT) {
+@@ -584,9 +892,16 @@ static int rockchip_panel_probe(struct udevice *dev)
+ 		dm_gpio_set_value(&priv->reset_gpio, 0);
+ 	}
+ 
++alloc_panel:
+ 	panel = calloc(1, sizeof(*panel));
+-	if (!panel)
++	if (!panel) {
++		if (priv->rpp_panel) {
++			dm_gpio_free(dev, &priv->back_vcc_en_gpio);
++			dm_gpio_free(dev, &priv->vspn_gpio);
++			dm_gpio_free(dev, &priv->reset_gpio);
++		}
+ 		return -ENOMEM;
++	}
+ 
+ 	dev->driver_data = (ulong)panel;
+ 	panel->dev = dev;
+diff --git a/include/video_rockchip.h b/include/video_rockchip.h
+index c3d7ed5..50949c2 100644
+--- a/include/video_rockchip.h
++++ b/include/video_rockchip.h
+@@ -9,8 +9,8 @@
+ 
+ #if defined(CONFIG_PLATFORM_ODROID_GOADV)
+ 	/* set larger fb size to support GO2 & GO3 */
+-	#define DRM_ROCKCHIP_FB_WIDTH		640
+-	#define DRM_ROCKCHIP_FB_HEIGHT	480
++	#define DRM_ROCKCHIP_FB_WIDTH		720
++	#define DRM_ROCKCHIP_FB_HEIGHT	720
+ 	#define DRM_ROCKCHIP_FB_BPP		VIDEO_BPP32
+ #else
+ 	#ifdef CONFIG_DRM_ROCKCHIP_VIDEO_FRAMEBUFFER
+diff --git a/scripts/Makefile.lib b/scripts/Makefile.lib
+index 12d1123..009b904 100644
+--- a/scripts/Makefile.lib
++++ b/scripts/Makefile.lib
+@@ -388,7 +388,7 @@ $(obj)/%.efi: $(obj)/%.so
+ 
+ quiet_cmd_efi_ld = LD      $@
+ cmd_efi_ld = $(LD) -nostdlib -znocombreloc -T $(EFI_LDS_PATH) -shared \
+-		-Bsymbolic $^ -o $@
++		-Bsymbolic $(filter-out $(EFI_LDS_PATH),$^) -o $@
+ 
+ EFI_LDS_PATH = $(srctree)/arch/$(ARCH)/lib/$(EFI_LDS)
+ 
