@@ -1,0 +1,83 @@
+#include "rg351mp-uboot.dts"
+
+&{/pinctrl} {
+	lcd_rst {
+		lcd-rst-gpio {
+			rockchip,pins = <0x3 0x10 0x0 &{/pinctrl/pcfg-pull-none} 0x3 0x12 0x0 &{/pinctrl/pcfg-pull-none} 0x0 0x2 0x0 &{/pinctrl/pcfg-pull-none}>;
+		};
+	};
+};
+
+&{/chosen} {
+	bootargs = "console=ttyS0,115200n8 console=tty1 gpt fbcon=rotate:3";
+};
+
+&{/dsi@ff450000} {
+	status = "okay";
+};
+
+&{/dsi@ff450000/panel@0} {
+	back_vcc_en_gpio = <&{/pinctrl/gpio3@ff270000} 0x12 0x1>;
+	/delete-property/ backlight-supply;
+	backlight2v8_supply = <&{/i2c@ff180000/pmic@20/regulators/LDO_REG1}>;
+	disable-delay-ms = <0x46>;
+	dsi,lanes = <0x02>;
+	height-mm = <0x33>;
+	init-delay-ms = <0x01>;
+	lcd1v8_supply = <&{/i2c@ff180000/pmic@20/regulators/LDO_REG8}>;
+	lcd2v8_supply = <&{/i2c@ff180000/pmic@20/regulators/LDO_REG7}>;
+	panel-exit-sequence = <0x5200101 0x5200110 0x5780128>;
+	panel-init-sequence = [05 05 01 01 15 05 02 b0 00 39 00 06 e4 00 00 00 00 08 39 00 04 d0 45 45 71 15 78 02 6f 01 05 78 01 11 39 00 04 d0 52 4a 71 39 00 09 be ff 0f 00 18 04 04 00 5d 15 00 02 bb 2f 15 14 02 b0 2f 05 78 01 29];
+	pinctrl-0 = <&{/pinctrl/lcd_rst/lcd-rst-gpio}>;
+	pinctrl-names = "default";
+	/delete-property/ power-supply;
+	vspn-en = <&{/pinctrl/gpio0@ff040000} 0x2 0x1>;
+	width-mm = <0x33>;
+};
+
+&{/dsi@ff450000/panel@0/display-timings/timing0} {
+	clock-frequency = <0x2160ec0>;
+	hactive = <0x2d0>;
+	hback-porch = <0x18>;
+	hfront-porch = <0x15>;
+	vactive = <0x2d0>;
+	vback-porch = <0x00>;
+	vfront-porch = <0x00>;
+	vsync-len = <0x05>;
+};
+
+&{/i2c@ff180000/pmic@20/battery} {
+	design_capacity = <0xbb8>;
+	design_qmax = <0xce4>;
+	ocv_table = <0xd48 0xe0f 0xe57 0xe75 0xe90 0xea2 0xeb2 0xebc 0xec5 0xed0 0xee8 0xefc 0xf1a 0xf46 0xf66 0xf83 0xfa2 0xfd2 0xff8 0x1024 0x1057>;
+};
+
+&{/i2c@ff180000/pmic@20/regulators/LDO_REG1} {
+	regulator-max-microvolt = <0x2ab980>;
+	regulator-min-microvolt = <0x2ab980>;
+	regulator-name = "backlight2v8_supply";
+};
+
+&{/i2c@ff180000/pmic@20/regulators/LDO_REG1/regulator-state-mem} {
+	regulator-suspend-microvolt = <0x2ab980>;
+};
+
+&{/i2c@ff180000/pmic@20/regulators/LDO_REG7} {
+	regulator-max-microvolt = <0x2ab980>;
+	regulator-min-microvolt = <0x2ab980>;
+	regulator-name = "lcd2v8_supply";
+};
+
+&{/i2c@ff180000/pmic@20/regulators/LDO_REG7/regulator-state-mem} {
+	regulator-suspend-microvolt = <0x2ab980>;
+};
+
+&{/i2c@ff180000/pmic@20/regulators/LDO_REG8} {
+	regulator-max-microvolt = <0x1b7740>;
+	regulator-min-microvolt = <0x1b7740>;
+	regulator-name = "lcd1v8_supply";
+};
+
+&{/i2c@ff180000/pmic@20/regulators/LDO_REG8/regulator-state-mem} {
+	regulator-suspend-microvolt = <0x1b7740>;
+};
