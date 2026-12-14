@@ -1,6 +1,6 @@
 # Chapter 1.10 — Physical validation on Green
 
-Status: functional tests passed on 2026-12-14, at the scope described below. Clean build from the published source bundle and its physical validation remain pending. Blue and Purple were not used.
+Status: functional tests passed on 2026-12-14, at the scope described below. The subsequent clean build from the published source bundle and physical validation also passed; see Chapter 1.11. Blue and Purple were not used.
 
 ## Test design
 
@@ -77,6 +77,6 @@ Observed SHA-256 from experiment 339:
 | uboot.img (4 MiB) | 09d17699408227fb392b67f2b5e479e6c9d3fc0a66ee122eeb7dbf49367a601c |
 | rppocket-uboot.dtb | 9034973d2e5060201bd542c445131edddcf5e575b1dad1a2e207651f725ad6f3 |
 
-Canonical source: [validated bundle at bf8b393](https://github.com/hawktocomet/Retro-Pixel-Pocket-Foundation/tree/bf8b393/sources/u-boot/validated), upstream cc3640ed903c6ee62398da9f021ff9b2fed65b30. The combined patch includes the seven tracked modified files and the separate DTS is the eighth source input. Do not apply historical component patches again. These fingerprints identify the tested local build; a clean build with controlled metadata still needs to be demonstrated.
+Canonical source: [validated bundle at bf8b393](https://github.com/hawktocomet/Retro-Pixel-Pocket-Foundation/tree/bf8b393/sources/u-boot/validated), upstream cc3640ed903c6ee62398da9f021ff9b2fed65b30. The combined patch includes the seven tracked modified files and the separate DTS is the eighth source input. Do not apply historical component patches again. These fingerprints identify the tested local build; the subsequent controlled clean build passed functional testing, as recorded in Chapter 1.11. Binary repeatability remains untested.
 
 Continue with [Chapter 1.11 — Clean build](clean-build.md).
