@@ -4,7 +4,7 @@
 
 Retro Pixel Pocket Foundation and Retro KiddOS are separate projects with different responsibilities.
 
-The Foundation provides the reusable device platform. KiddOS provides one possible user experience built on that platform.
+The Foundation provides the reusable, RPP-exclusive embedded Linux device platform. KiddOS provides one possible user experience built on that platform. The Foundation does not target other handhelds or prescribe what applications developers build.
 
 This separation allows developers to create their own interfaces and applications without needing to adopt KiddOS.
 
@@ -87,14 +87,14 @@ Examples of KiddOS-level behavior include:
 2. Prefer reusable system interfaces over application-specific shortcuts.
 3. Keep application behavior in the application that owns it.
 4. Document public interfaces and compatibility expectations.
-5. Preserve compatibility with existing stock firmware integrations where practical.
+5. Treat stock firmware as a research and recovery reference. Preserve compatible interfaces where useful, but never at the expense of the source-built platform goal.
 6. Avoid introducing services, abstractions, or infrastructure without a demonstrated need.
 7. Verify licensing and redistribution rights before incorporating third-party material.
 8. Keep both projects buildable and maintainable independently.
 
 ## Long-term direction
 
-The Foundation should become a transparent, open-source, reproducible platform for the Retro Pixel Pocket.
+The Foundation should become an affordable, transparent, fully source-built and reproducible Linux platform for the Retro Pixel Pocket alone. Every required replaceable software component must have public, appropriately licensed source; the immutable silicon Boot ROM is the explicit exception. Other inaccessible firmware dependencies are blockers to investigate, not accepted permanent dependencies. See the [project charter and roadmap](ROADMAP.md).
 
 KiddOS should serve as a practical reference implementation demonstrating how an independent frontend can use that platform.
 
