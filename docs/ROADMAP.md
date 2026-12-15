@@ -47,13 +47,15 @@ settling delay have passed physical validation on Green. See
 [open boot fast v1](bootloader/open-boot-fast-v1.md), and the
 [display milestone](bootloader/open-boot-display-v1.md).
 
-`dev/open-boot-power-v1` adds host-compiled fail-closed policy logic. It does
-not yet configure charging, measure the RPP battery, show charging graphics,
-or implement off-mode charging. The research audit found no authoritative
-RPP battery limits, NTC/shunt details, or calibration basis. These are
-documented blockers for Green validation, not values to infer from RG351
-configuration. See the [power candidate](bootloader/open-boot-power-v1.md)
-and [RK817 audit](power/rk817-audit.md).
+`dev/open-boot-power-v1` now builds read-only RK817 telemetry, software
+voltage conversion, diagnostic power-policy integration, simulated charging
+graphics/state transitions and host tests. The explicit status command does
+not take automatic actions. Current conversion and all automatic charging,
+boot-prevention and shutdown behavior remain gated. Green's live DT and
+register evidence shows input-current/clamp and termination discrepancies,
+disabled battery OVP and thermal foldback, and unresolved shunt and battery
+temperature sensing. See the [power candidate](bootloader/open-boot-power-v1.md),
+[Green evidence](power/green-2026-12-15.md) and [RK817 audit](power/rk817-audit.md).
 
 The stock Linux diagnostic payload remains temporary. There is not yet a
 complete independently built Linux system or a clean end-to-end reproducible
@@ -63,9 +65,9 @@ SD-image build.
 
 Obtain authoritative RPP battery and board electrical documentation, then
 supervise read-only PMIC and calibrated meter observations on Green. Only
-after the battery limits and readings are reviewed should charging control,
-charging graphics, low-battery boot protection, charger-removal shutdown, and
-Linux gauge handoff be activated. Independently construct the boot medium
+after the battery limits and readings are reviewed should automatic charging,
+low-battery boot protection, charger-removal shutdown, or Linux gauge handoff
+be considered. Independently construct the boot medium
 (stage 1C), then build the kernel and minimal userspace.
 
 ## Final release gate

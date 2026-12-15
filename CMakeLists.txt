@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.16)
 project(RetroPixelFoundation
     VERSION 0.1.0
     DESCRIPTION "Reusable platform foundation for the Retro Pixel Pocket"
-    LANGUAGES CXX
+    LANGUAGES C CXX
 )
 
 add_library(retropixel_battery
@@ -45,6 +45,22 @@ target_compile_features(retropixel_battery PUBLIC cxx_std_17)
 include(CTest)
 
 if(BUILD_TESTING)
+    add_executable(retropixel_rk817_power_tests
+        tests/rpp_power_hw_test.c
+        sources/u-boot/open-boot-power-candidate-v1/rpp_power_hw.c
+        sources/u-boot/open-boot-power-candidate-v1/rpp_power_policy.c
+        sources/u-boot/open-boot-power-candidate-v1/rpp_power_ui.c
+    )
+
+    target_compile_options(retropixel_rk817_power_tests PRIVATE
+        -Wall -Wextra -Werror -pedantic
+    )
+
+    add_test(
+        NAME rk817_power
+        COMMAND retropixel_rk817_power_tests
+    )
+
     add_executable(retropixel_battery_tests
         tests/BatteryProviderTests.cpp
     )

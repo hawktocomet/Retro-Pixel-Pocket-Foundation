@@ -50,10 +50,12 @@ RPP board configuration, embedded logo, zero countdown, direct SD boot, clean
 display handoff, and 250 ms panel settling delay are physically validated.
 See [open boot fast v1](docs/bootloader/open-boot-fast-v1.md).
 
-The `open-boot-power-v1` branch contains a host-compiled, host-tested
-fail-closed policy model. It is not electrically validated and does not yet
-activate charging, battery measurement, off-mode charging, or charging graphics. RPP
-battery limits and calibration are documented blockers. See the
+The `open-boot-power-v1` branch adds a compiled, read-only RK817 telemetry
+command, VCALIB voltage conversion, raw current ADC reporting, simulated
+power policy and original charging artwork. It does not program the PMIC or
+take automatic power actions. Current conversion, charging, low-battery boot
+prevention and charger-removal shutdown remain gated pending electrical
+evidence and supervised validation. See the
 [candidate record](docs/bootloader/open-boot-power-v1.md) and
 [RK817 research audit](docs/power/rk817-audit.md). A complete independently
 built Linux image has not yet been established.

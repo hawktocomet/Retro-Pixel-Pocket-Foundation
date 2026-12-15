@@ -1,4 +1,3 @@
-make: Entering directory '/tmp/rpp-power-build/u-boot-clean'
   HOSTCC  scripts/basic/fixdep
   GEN     Makefile
   HOSTCC  scripts/kconfig/conf.o
@@ -10,4 +9,3 @@ scripts/kconfig/conf  --olddefconfig Kconfig
 #
 # configuration written to .config
 #
-make: Leaving directory '/tmp/rpp-power-build/u-boot-clean'

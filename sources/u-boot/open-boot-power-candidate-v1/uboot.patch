@@ -200,17 +200,294 @@ index 00000000..bfd312ed
 +	default "rppocket"
 +
 +endif
+diff --git a/cmd/Kconfig b/cmd/Kconfig
+index ff90a870..ff288abf 100644
+--- a/cmd/Kconfig
++++ b/cmd/Kconfig
+@@ -11,6 +11,14 @@ menuconfig CMDLINE
+ 
+ if CMDLINE
+ 
++config CMD_RPP_POWER
++	bool "RPP read-only power diagnostics and simulation command"
++	depends on TARGET_RPPOCKET && DM_PMIC && PMIC_RK8XX
++	default y
++	help
++	  Add an explicitly-invoked, read-only RK817 telemetry command and a
++	  synthetic policy/UI simulation. No PMIC register writes are performed.
++
+ config HUSH_PARSER
+ 	bool "Use hush shell"
+ 	help
+diff --git a/cmd/Makefile b/cmd/Makefile
+index ce772e55..c30be32b 100644
+--- a/cmd/Makefile
++++ b/cmd/Makefile
+@@ -103,6 +103,7 @@ obj-$(CONFIG_CMD_IDE) += ide.o disk.o
+ obj-$(CONFIG_CMD_INI) += ini.o
+ obj-$(CONFIG_CMD_IRQ) += irq.o
+ obj-$(CONFIG_CMD_ITEST) += itest.o
++obj-$(CONFIG_CMD_RPP_POWER) += rpp_power.o
+ obj-$(CONFIG_CMD_JFFS2) += jffs2.o
+ obj-$(CONFIG_CMD_CRAMFS) += cramfs.o
+ obj-$(CONFIG_CMD_LED) += led.o
+diff --git a/cmd/rpp_power.c b/cmd/rpp_power.c
+new file mode 100644
+index 00000000..c35b6925
+--- /dev/null
++++ b/cmd/rpp_power.c
+@@ -0,0 +1,239 @@
++// SPDX-License-Identifier: GPL-2.0-or-later OR GPL-3.0-or-later
++#include <command.h>
++#include <dm.h>
++#include <errno.h>
++#include <power/pmic.h>
++#include <video.h>
++#include <linux/errno.h>
++#include <string.h>
++
++#include "../lib/rpp_power/rpp_power_hw.h"
++#include "../lib/rpp_power/rpp_power_policy.h"
++#include "../lib/rpp_power/rpp_power_ui.h"
++
++static int uboot_reg_read(void *context, rpp_u8 reg, rpp_u8 *value)
++{
++	struct udevice *pmic = context;
++	int ret = pmic_reg_read(pmic, reg);
++
++	if (ret < 0)
++		return ret;
++	*value = ret;
++	return 0;
++}
++
++static const char *charge_state_name(enum rpp_charge_state state)
++{
++	static const char *const names[] = {
++		"off", "dead/precharge", "trickle", "CC/CV", "complete",
++		"USB overvoltage", "battery temperature fault", "charge timeout",
++	};
++	return state <= RPP_CHARGE_TIMEOUT ? names[state] : "invalid";
++}
++
++static const char *action_name(enum rpp_power_action action)
++{
++	switch (action) {
++	case RPP_POWER_BOOT: return "boot";
++	case RPP_POWER_CHARGE_SCREEN: return "charging screen";
++	case RPP_POWER_SHUTDOWN: return "shutdown";
++	default: return "inhibit";
++	}
++}
++
++static int read_power(struct rpp_power_telemetry *t, struct udevice **pmic_out)
++{
++	struct udevice *pmic;
++	int ret;
++
++	ret = pmic_get("pmic@20", &pmic);
++	if (ret)
++		return ret;
++	/* Current conversion stays disabled until the board shunt is verified. */
++	ret = rpp_power_read_telemetry(uboot_reg_read, pmic, 0, t);
++	if (ret)
++		return ret;
++	*pmic_out = pmic;
++	return 0;
++}
++
++static void print_telemetry(const struct rpp_power_telemetry *t)
++{
++	printf("RK817 id=%02x rev=%x, battery=%s, charger=%s, charge=%s\n",
++	       t->chip_name, t->chip_version & 0x0f,
++	       t->battery_present ? "present" : "absent",
++	       t->charger_present ? "present" : "absent",
++	       charge_state_name(t->charge_state));
++	printf("voltage=%d uV (VCALIB0=%u VCALIB1=%u), current ADC=%d (%s)\n",
++	       t->voltage_uv, t->vcalib0, t->vcalib1, t->current_adc,
++	       t->current_valid ? "converted" : "conversion gated: shunt unknown");
++	if (t->current_valid)
++		printf("current=%d uA\n", t->current_ua);
++	printf("charger CV=%d uV CC=%d uA; USB clamp=%s %d uV / %d uA\n",
++	       t->charge_voltage_uv, t->charge_current_ua,
++	       t->charge_in_reg & 0x80 ? "enabled" : "disabled",
++	       t->usb_input_voltage_uv, t->usb_input_current_ua);
++	printf("charger=%s thermal-foldback=%s battery-OVP enable=%s active=%s; temp thresholds=%02x/%02x\n",
++	       t->charger_enabled ? "enabled" : "disabled",
++	       t->charger_thermal_foldback_enabled ? "enabled" : "disabled",
++	       t->battery_ovp_enabled ? "enabled" : "disabled",
++	       t->battery_overvoltage ? "yes" : "no",
++	       t->temperature_high_threshold, t->temperature_low_threshold);
++	printf("USB detected=%u effective=%u clamped=%u; button=%s\n",
++	       t->usb_detected, t->usb_effective, t->input_clamped,
++	       t->power_button_pressed ? "pressed" : "released");
++	printf("system UV config=%02x (VB_LO_SEL=%u VB_LO_ACT=%u), thermal config=%02x\n",
++	       t->system_config0_reg, t->system_config0_reg & 7,
++	       !!(t->system_config0_reg & 8), t->system_config1_reg);
++	printf("boot source: power-button=%u USB=%u; SYS_STS=%02x ON_SOURCE=%02x\n",
++	       t->boot_from_power_button, t->boot_from_charger,
++	       t->system_status_reg, t->on_source_reg);
++}
++
++static int do_power_status(void)
++{
++	struct rpp_power_telemetry t;
++	struct rpp_power_reading reading = { 0 };
++	struct rpp_power_limits limits = { 0 };
++	struct udevice *pmic;
++	int ret;
++
++	ret = read_power(&t, &pmic);
++	if (ret) {
++		printf("RK817 telemetry unavailable: %d\n", ret);
++		return CMD_RET_FAILURE;
++	}
++	print_telemetry(&t);
++	reading.pmic_valid = t.valid;
++	reading.battery_presence_valid = true;
++	reading.battery_present = t.battery_present;
++	reading.charger_presence_valid = true;
++	reading.charger_present = t.charger_present;
++	reading.voltage_valid = t.valid;
++	reading.battery_voltage_uv = t.voltage_uv;
++	reading.charge_state_valid = t.valid;
++	reading.charge_state = t.charge_state;
++	reading.battery_overvoltage = t.battery_overvoltage;
++	reading.power_button_pressed = t.power_button_pressed;
++	printf("policy=%s (RPP cell limits are not validated; no automatic action)\n",
++	       action_name(rpp_power_decide(&reading, &limits, false)));
++	return 0;
++}
++
++#ifdef CONFIG_VIDEO
++struct fb_context {
++	struct video_priv *priv;
++};
++
++static void fb_pixel(void *context, unsigned int x, unsigned int y,
++		     rpp_u16 color)
++{
++	struct fb_context *fb = context;
++	rpp_u8 *line = (rpp_u8 *)fb->priv->fb + y * fb->priv->line_length;
++	rpp_u16 *pixel = (rpp_u16 *)line + x;
++
++	*pixel = color;
++}
++
++static int draw_screen(enum rpp_power_ui_state state)
++{
++	struct fb_context fb;
++	struct udevice *video;
++	int ret;
++
++	ret = uclass_first_device_err(UCLASS_VIDEO, &video);
++	if (ret)
++		return ret;
++	fb.priv = dev_get_uclass_priv(video);
++	if (fb.priv->bpix != VIDEO_BPP16 || !fb.priv->fb)
++		return -ENOTSUPP;
++	ret = rpp_power_ui_draw(fb_pixel, &fb, fb.priv->xsize,
++				fb.priv->ysize, state);
++	if (!ret)
++		ret = video_sync(video, true);
++	return ret;
++}
++#else
++static int draw_screen(enum rpp_power_ui_state state)
++{
++	return -ENOTSUPP;
++}
++#endif
++
++static int do_power_simulate(const char *scenario)
++{
++	struct rpp_power_reading reading = {
++		.pmic_valid = true,
++		.battery_presence_valid = true,
++		.battery_present = true,
++		.charger_presence_valid = true,
++		.voltage_valid = true,
++		.battery_voltage_uv = 3800000,
++		.charge_state_valid = true,
++		.charge_state = RPP_CHARGE_CC_CV,
++	};
++	struct rpp_power_limits limits = {
++		.validated = true, /* simulation fixtures only */
++		.boot_min_voltage_uv = 3300000,
++		.charge_screen_min_voltage_uv = 3200000,
++		.maximum_battery_voltage_uv = 4300000,
++	};
++	struct rpp_power_ui ui;
++	enum rpp_power_ui_event event = RPP_UI_EVENT_POLL;
++	enum rpp_power_action action;
++
++	if (!strcmp(scenario, "charging")) {
++		reading.charger_present = true;
++	} else if (!strcmp(scenario, "button")) {
++		reading.charger_present = true;
++		reading.power_button_pressed = true;
++	} else if (!strcmp(scenario, "unplug")) {
++		reading.charger_present = false;
++		event = RPP_UI_EVENT_CHARGER_REMOVED;
++	} else if (!strcmp(scenario, "timeout")) {
++		reading.charger_present = true;
++		event = RPP_UI_EVENT_TIMEOUT;
++	} else if (!strcmp(scenario, "wake")) {
++		reading.charger_present = true;
++		event = RPP_UI_EVENT_WAKE;
++	} else if (!strcmp(scenario, "low")) {
++		reading.battery_voltage_uv = 3100000;
++	} else if (!strcmp(scenario, "fault")) {
++		reading.charge_state = RPP_CHARGE_BATTERY_TEMPERATURE_FAULT;
++	} else if (!strcmp(scenario, "invalid")) {
++		reading.pmic_valid = false;
++	} else {
++		return CMD_RET_USAGE;
++	}
++	action = rpp_power_decide(&reading, &limits, !strcmp(scenario, "unplug"));
++	rpp_power_ui_init(&ui);
++	if (!strcmp(scenario, "unplug")) {
++		ui.charging_screen_active = true;
++		ui.state = RPP_UI_CHARGING;
++	}
++	rpp_power_ui_step(&ui, action, event);
++	printf("SIMULATION ONLY: scenario=%s policy=%s ui-state=%d\n",
++	       scenario, action_name(action), ui.state);
++	if (ui.state == RPP_UI_CHARGING || ui.state == RPP_UI_INHIBIT)
++		return draw_screen(ui.state);
++	return 0;
++}
++
++static int do_rpp_power(struct cmd_tbl *cmdtp, int flag, int argc,
++			char *const argv[])
++{
++	if (argc == 3 && !strcmp(argv[1], "power") &&
++	    !strcmp(argv[2], "status"))
++		return do_power_status();
++	if (argc == 4 && !strcmp(argv[1], "power") &&
++	    !strcmp(argv[2], "simulate"))
++		return do_power_simulate(argv[3]);
++	return CMD_RET_USAGE;
++}
++
++U_BOOT_CMD(
++	rpp, 4, 0, do_rpp_power,
++	"Retro Pixel Pocket power diagnostics",
++	"power status\n"
++	"rpp power simulate {charging|button|unplug|timeout|wake|low|fault|invalid}"
++);
 diff --git a/configs/rppocket_defconfig b/configs/rppocket_defconfig
 new file mode 100644
-index 00000000..71573138
+index 00000000..1171aa17
 --- /dev/null
 +++ b/configs/rppocket_defconfig
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,113 @@
 +CONFIG_ARM=y
 +CONFIG_SKIP_LOWLEVEL_INIT=y
 +CONFIG_COUNTER_FREQUENCY=24000000
 +CONFIG_ARCH_ROCKCHIP=y
 +CONFIG_NR_DRAM_BANKS=1
++CONFIG_CMD_RPP_POWER=y
 +CONFIG_DEFAULT_DEVICE_TREE="rockchip/rk3326-rppocket"
 +CONFIG_DM_RESET=y
 +CONFIG_ROCKCHIP_PX30=y
@@ -1482,5 +1759,660 @@ index 00000000..81b88aa1
 +#define ROCKCHIP_DEVICE_SETTINGS \
 +	"stdout=serial\0" \
 +	"stderr=serial\0"
++
++#endif
+diff --git a/lib/Makefile b/lib/Makefile
+index 222378a8..179889c8 100644
+--- a/lib/Makefile
++++ b/lib/Makefile
+@@ -5,6 +5,8 @@
+ 
+ ifndef CONFIG_XPL_BUILD
+ 
++obj-$(CONFIG_CMD_RPP_POWER) += rpp_power/
++
+ obj-$(CONFIG_EFI_CLIENT) += efi_client/
+ obj-$(CONFIG_EFI_LOADER) += efi_driver/
+ obj-$(CONFIG_EFI_LOADER) += efi_loader/
+diff --git a/lib/rpp_power/Makefile b/lib/rpp_power/Makefile
+new file mode 100644
+index 00000000..cdecf52b
+--- /dev/null
++++ b/lib/rpp_power/Makefile
+@@ -0,0 +1 @@
++obj-$(CONFIG_CMD_RPP_POWER) += rpp_power_hw.o rpp_power_policy.o rpp_power_ui.o
+diff --git a/lib/rpp_power/rpp_power_hw.c b/lib/rpp_power/rpp_power_hw.c
+new file mode 100644
+index 00000000..8ea32789
+--- /dev/null
++++ b/lib/rpp_power/rpp_power_hw.c
+@@ -0,0 +1,227 @@
++// SPDX-License-Identifier: GPL-2.0-or-later OR GPL-3.0-or-later
++#include "rpp_power_hw.h"
++
++#include <errno.h>
++#include <stddef.h>
++#include <string.h>
++
++#define REG_BAT_VOL_H 0x78
++#define REG_BAT_CUR_H 0x7a
++#define REG_VCALIB0_H 0x93
++#define REG_VCALIB1_H 0x95
++#define REG_CHRG_OUT 0xe4
++#define REG_CHRG_IN 0xe5
++#define REG_CHRG_TERM 0xe6
++#define REG_BAT_TEMP_HIGH 0xe8
++#define REG_BAT_TEMP_LOW 0xe9
++#define REG_CHRG_TIMER 0xea
++#define REG_CHRG_STATUS 0xeb
++#define REG_CHIP_NAME 0xed
++#define REG_CHIP_VERSION 0xee
++#define REG_SYS_STATUS 0xf0
++#define REG_SYS_CONFIG0 0xf1
++#define REG_SYS_CONFIG1 0xf2
++#define REG_ON_SOURCE 0xf5
++
++#define CHRG_OUT_VOLT_MASK (7U << 4)
++#define CHRG_OUT_CUR_MASK 7U
++#define CHRG_IN_VLIMIT_EN (1U << 7)
++#define CHRG_IN_VLIMIT_MASK (7U << 4)
++#define CHRG_IN_ILIMIT_EN (1U << 3)
++#define CHRG_IN_ILIMIT_MASK 7U
++#define CHRG_EN (1U << 6)
++#define CHRG_THERMAL_FOLDBACK_EN (1U << 3)
++#define CHRG_BAT_OVP_EN (1U << 3)
++#define CHRG_STATUS_BAT_PRESENT (1U << 7)
++#define CHRG_STATUS_STATE_MASK (7U << 4)
++#define CHRG_STATUS_BAT_OVP (1U << 3)
++#define CHRG_STATUS_CLAMP (1U << 2)
++#define CHRG_STATUS_USB_PRESENT (1U << 1)
++#define CHRG_STATUS_USB_EFFECTIVE (1U << 0)
++#define SYS_STATUS_POWER_BUTTON_RELEASED (1U << 7)
++#define SYS_STATUS_USB_INSERTED (1U << 6)
++#define SOURCE_POWER_BUTTON (1U << 7)
++#define SOURCE_USB (1U << 6)
++#define TIMER_TRICKLE_EN (1U << 7)
++#define TIMER_CC_CV_EN (1U << 3)
++
++static int read8(rpp_power_reg_read_fn read_reg, void *context, rpp_u8 reg,
++		 rpp_u8 *value)
++{
++	return read_reg(context, reg, value);
++}
++
++static int read_be16(rpp_power_reg_read_fn read_reg, void *context,
++		     rpp_u8 reg, rpp_u16 *value)
++{
++	rpp_u8 high, low;
++	int ret;
++
++	ret = read8(read_reg, context, reg, &high);
++	if (ret)
++		return ret;
++	ret = read8(read_reg, context, reg + 1, &low);
++	if (ret)
++		return ret;
++	*value = ((rpp_u16)high << 8) | low;
++	return 0;
++}
++
++int rpp_power_convert_voltage(rpp_u16 adc, rpp_u16 vcalib0,
++			      rpp_u16 vcalib1, rpp_s32 *voltage_uv)
++{
++	rpp_s64 k, value;
++
++	if (!voltage_uv || vcalib1 <= vcalib0)
++		return -EINVAL;
++
++	/* Same documented BSP-derived two-point transform used by Linux. */
++	k = ((rpp_s64)(4025 - 2300) * 1000) / (vcalib1 - vcalib0);
++	value = k * adc + (rpp_s64)4025000 - k * vcalib1;
++	if (value < 2000000 || value > 6000000)
++		return -ERANGE;
++	*voltage_uv = (rpp_s32)value;
++	return 0;
++}
++
++int rpp_power_convert_current(rpp_s16 adc, rpp_u32 divisor,
++			      rpp_s32 *current_ua)
++{
++	rpp_s64 value;
++
++	if (!current_ua || !divisor)
++		return -EINVAL;
++	value = (rpp_s64)adc * 172 / divisor;
++	if (value < -10000000 || value > 10000000)
++		return -ERANGE;
++	*current_ua = (rpp_s32)value;
++	return 0;
++}
++
++int rpp_power_decode_charge_status(rpp_u8 reg,
++				   enum rpp_charge_state *state)
++{
++	if (!state)
++		return -EINVAL;
++	*state = (enum rpp_charge_state)((reg & CHRG_STATUS_STATE_MASK) >> 4);
++	return 0;
++}
++
++static int decode_charge_output(rpp_u8 reg, rpp_s32 *voltage_uv,
++				rpp_s32 *current_ua)
++{
++	static const int currents_ua[] = {
++		1000000, 1500000, 2000000, 2500000,
++		2750000, 3000000, 3500000, 500000,
++	};
++
++	*voltage_uv = 4100000 + ((reg & CHRG_OUT_VOLT_MASK) >> 4) * 50000;
++	*current_ua = currents_ua[reg & CHRG_OUT_CUR_MASK];
++	return 0;
++}
++
++static int decode_usb_input(rpp_u8 reg, rpp_s32 *voltage_uv,
++			    rpp_s32 *current_ua)
++{
++	static const int voltages_uv[] = {
++		4000000, 4100000, 4200000, 4300000,
++		4400000, 4500000, 4600000, 4700000,
++	};
++	static const int currents_ua[] = {
++		450000, 80000, 850000, 1500000,
++		1750000, 2000000, 2500000, 3000000,
++	};
++
++	*voltage_uv = voltages_uv[(reg & CHRG_IN_VLIMIT_MASK) >> 4];
++	*current_ua = currents_ua[reg & CHRG_IN_ILIMIT_MASK];
++	return 0;
++}
++
++int rpp_power_read_telemetry(rpp_power_reg_read_fn read_reg, void *context,
++			     rpp_u32 current_divisor,
++			     struct rpp_power_telemetry *t)
++{
++	rpp_u8 status, version;
++	rpp_u16 current_bits;
++	int ret;
++
++	if (!read_reg || !t)
++		return -EINVAL;
++	memset(t, 0, sizeof(*t));
++#define READ_FIELD(reg, field) do { \
++	ret = read8(read_reg, context, (reg), &t->field); \
++	if (ret) goto fail; \
++} while (0)
++	READ_FIELD(REG_CHRG_OUT, charge_out_reg);
++	READ_FIELD(REG_CHRG_IN, charge_in_reg);
++	READ_FIELD(REG_CHRG_TERM, charge_term_reg);
++	READ_FIELD(REG_BAT_TEMP_HIGH, temperature_high_threshold);
++	READ_FIELD(REG_BAT_TEMP_LOW, temperature_low_threshold);
++	READ_FIELD(REG_CHRG_TIMER, charge_timer_reg);
++	READ_FIELD(REG_SYS_STATUS, system_status_reg);
++	READ_FIELD(REG_SYS_CONFIG0, system_config0_reg);
++	READ_FIELD(REG_SYS_CONFIG1, system_config1_reg);
++	READ_FIELD(REG_ON_SOURCE, on_source_reg);
++	READ_FIELD(REG_CHIP_NAME, chip_name);
++	ret = read8(read_reg, context, REG_CHIP_VERSION, &version);
++	if (ret)
++		goto fail;
++	t->chip_version = version;
++	ret = read8(read_reg, context, REG_CHRG_STATUS, &status);
++	if (ret)
++		goto fail;
++	ret = read_be16(read_reg, context, REG_BAT_VOL_H, &t->voltage_adc);
++	if (ret)
++		goto fail;
++	ret = read_be16(read_reg, context, REG_BAT_CUR_H, &current_bits);
++	if (ret)
++		goto fail;
++	t->current_adc = (rpp_s16)current_bits;
++	ret = read_be16(read_reg, context, REG_VCALIB0_H, &t->vcalib0);
++	if (ret)
++		goto fail;
++	ret = read_be16(read_reg, context, REG_VCALIB1_H, &t->vcalib1);
++	if (ret)
++		goto fail;
++
++	if ((t->chip_name & 0xf0) != 0x80)
++		return -ENODEV;
++	t->battery_present = !!(status & CHRG_STATUS_BAT_PRESENT);
++	t->charger_present = !!((t->system_status_reg & SYS_STATUS_USB_INSERTED) ||
++				 (status & CHRG_STATUS_USB_PRESENT));
++	t->power_button_pressed = !(t->system_status_reg & SYS_STATUS_POWER_BUTTON_RELEASED);
++	t->battery_overvoltage = !!(status & CHRG_STATUS_BAT_OVP);
++	t->input_clamped = !!(status & CHRG_STATUS_CLAMP);
++	t->usb_detected = !!(status & CHRG_STATUS_USB_PRESENT);
++	t->usb_effective = !!(status & CHRG_STATUS_USB_EFFECTIVE);
++	t->charger_enabled = !!(t->charge_term_reg & CHRG_EN);
++	t->charger_thermal_foldback_enabled =
++		!!(t->charge_out_reg & CHRG_THERMAL_FOLDBACK_EN);
++	t->battery_ovp_enabled = !!(t->charge_term_reg & CHRG_BAT_OVP_EN);
++	t->temperature_limits_configured =
++		t->temperature_high_threshold < t->temperature_low_threshold;
++	t->charge_timer_enabled = !!(t->charge_timer_reg & TIMER_CC_CV_EN);
++	t->trickle_timer_enabled = !!(t->charge_timer_reg & TIMER_TRICKLE_EN);
++	t->boot_from_charger = !!(t->on_source_reg & SOURCE_USB);
++	t->boot_from_power_button = !!(t->on_source_reg & SOURCE_POWER_BUTTON);
++	rpp_power_decode_charge_status(status, &t->charge_state);
++	decode_charge_output(t->charge_out_reg, &t->charge_voltage_uv,
++			     &t->charge_current_ua);
++	decode_usb_input(t->charge_in_reg, &t->usb_input_voltage_uv,
++			 &t->usb_input_current_ua);
++	if (rpp_power_convert_voltage(t->voltage_adc, t->vcalib0, t->vcalib1,
++				      &t->voltage_uv))
++		return -ERANGE;
++	if (current_divisor) {
++		if (rpp_power_convert_current(t->current_adc, current_divisor,
++					      &t->current_ua))
++			return -ERANGE;
++		t->current_valid = true;
++	}
++	t->valid = true;
++	return 0;
++fail:
++	memset(t, 0, sizeof(*t));
++	return ret;
++#undef READ_FIELD
++}
+diff --git a/lib/rpp_power/rpp_power_hw.h b/lib/rpp_power/rpp_power_hw.h
+new file mode 100644
+index 00000000..70d97acc
+--- /dev/null
++++ b/lib/rpp_power/rpp_power_hw.h
+@@ -0,0 +1,81 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later OR GPL-3.0-or-later */
++#ifndef __RPP_POWER_HW_H
++#define __RPP_POWER_HW_H
++
++#include <stdbool.h>
++
++typedef unsigned char rpp_u8;
++typedef unsigned short rpp_u16;
++typedef unsigned int rpp_u32;
++typedef signed short rpp_s16;
++typedef signed int rpp_s32;
++typedef signed long long rpp_s64;
++
++typedef int (*rpp_power_reg_read_fn)(void *context, rpp_u8 reg,
++				     rpp_u8 *value);
++
++enum rpp_charge_state {
++	RPP_CHARGE_OFF = 0,
++	RPP_CHARGE_DEAD,
++	RPP_CHARGE_TRICKLE,
++	RPP_CHARGE_CC_CV,
++	RPP_CHARGE_DONE,
++	RPP_CHARGE_USB_OVERVOLTAGE,
++	RPP_CHARGE_BATTERY_TEMPERATURE_FAULT,
++	RPP_CHARGE_TIMEOUT,
++};
++
++struct rpp_power_telemetry {
++	bool valid;
++	bool current_valid;
++	bool battery_present;
++	bool charger_present;
++	bool power_button_pressed;
++	bool battery_overvoltage;
++	bool input_clamped;
++	bool usb_detected;
++	bool usb_effective;
++	bool charger_enabled;
++	bool charger_thermal_foldback_enabled;
++	bool battery_ovp_enabled;
++	bool temperature_limits_configured;
++	bool charge_timer_enabled;
++	bool trickle_timer_enabled;
++	bool boot_from_charger;
++	bool boot_from_power_button;
++	enum rpp_charge_state charge_state;
++	rpp_u8 charge_out_reg;
++	rpp_u8 charge_in_reg;
++	rpp_u8 charge_term_reg;
++	rpp_u8 charge_timer_reg;
++	rpp_u8 temperature_high_threshold;
++	rpp_u8 temperature_low_threshold;
++	rpp_u8 system_status_reg;
++	rpp_u8 system_config0_reg;
++	rpp_u8 system_config1_reg;
++	rpp_u8 on_source_reg;
++	rpp_u8 chip_name;
++	rpp_u8 chip_version;
++	rpp_u16 voltage_adc;
++	rpp_u16 vcalib0;
++	rpp_u16 vcalib1;
++	rpp_s16 current_adc;
++	rpp_s32 voltage_uv;
++	rpp_s32 current_ua;
++	rpp_s32 charge_voltage_uv;
++	rpp_s32 charge_current_ua;
++	rpp_s32 usb_input_voltage_uv;
++	rpp_s32 usb_input_current_ua;
++};
++
++int rpp_power_read_telemetry(rpp_power_reg_read_fn read_reg, void *context,
++			     rpp_u32 current_divisor,
++			     struct rpp_power_telemetry *telemetry);
++int rpp_power_convert_voltage(rpp_u16 adc, rpp_u16 vcalib0,
++			      rpp_u16 vcalib1, rpp_s32 *voltage_uv);
++int rpp_power_convert_current(rpp_s16 adc, rpp_u32 divisor,
++			      rpp_s32 *current_ua);
++int rpp_power_decode_charge_status(rpp_u8 reg,
++				   enum rpp_charge_state *state);
++
++#endif
+diff --git a/lib/rpp_power/rpp_power_policy.c b/lib/rpp_power/rpp_power_policy.c
+new file mode 100644
+index 00000000..e66b376d
+--- /dev/null
++++ b/lib/rpp_power/rpp_power_policy.c
+@@ -0,0 +1,56 @@
++// SPDX-License-Identifier: GPL-2.0-or-later OR GPL-3.0-or-later
++#include "rpp_power_policy.h"
++
++static bool limits_are_valid(const struct rpp_power_limits *limits)
++{
++	return limits && limits->validated && limits->boot_min_voltage_uv > 0 &&
++	       limits->charge_screen_min_voltage_uv > 0 &&
++	       limits->charge_screen_min_voltage_uv <= limits->boot_min_voltage_uv &&
++	       limits->maximum_battery_voltage_uv > limits->boot_min_voltage_uv &&
++	       limits->maximum_battery_voltage_uv > limits->charge_screen_min_voltage_uv;
++}
++
++static bool charging_fault(const struct rpp_power_reading *reading)
++{
++	if (reading->battery_overvoltage)
++		return true;
++	switch (reading->charge_state) {
++	case RPP_CHARGE_USB_OVERVOLTAGE:
++	case RPP_CHARGE_BATTERY_TEMPERATURE_FAULT:
++	case RPP_CHARGE_TIMEOUT:
++		return true;
++	default:
++		return false;
++	}
++}
++
++enum rpp_power_action rpp_power_decide(const struct rpp_power_reading *reading,
++				       const struct rpp_power_limits *limits,
++				       bool charging_screen_active)
++{
++	if (!reading || !limits_are_valid(limits))
++		return RPP_POWER_INHIBIT;
++	if (!reading->pmic_valid || !reading->battery_presence_valid ||
++	    !reading->charger_presence_valid || !reading->voltage_valid ||
++	    !reading->charge_state_valid || !reading->battery_present ||
++	    reading->charge_state < RPP_CHARGE_OFF ||
++	    reading->charge_state > RPP_CHARGE_TIMEOUT ||
++	    reading->battery_voltage_uv <= 0 ||
++	    reading->battery_voltage_uv > limits->maximum_battery_voltage_uv)
++		return RPP_POWER_INHIBIT;
++	if (charging_fault(reading))
++		return RPP_POWER_INHIBIT;
++	if (charging_screen_active && !reading->charger_present)
++		return RPP_POWER_SHUTDOWN;
++	if (reading->charger_present) {
++		if (reading->battery_voltage_uv < limits->charge_screen_min_voltage_uv)
++			return RPP_POWER_INHIBIT;
++		if (reading->power_button_pressed &&
++		    reading->battery_voltage_uv >= limits->boot_min_voltage_uv)
++			return RPP_POWER_BOOT;
++		return RPP_POWER_CHARGE_SCREEN;
++	}
++	if (reading->battery_voltage_uv < limits->boot_min_voltage_uv)
++		return RPP_POWER_SHUTDOWN;
++	return RPP_POWER_BOOT;
++}
+diff --git a/lib/rpp_power/rpp_power_policy.h b/lib/rpp_power/rpp_power_policy.h
+new file mode 100644
+index 00000000..5711f599
+--- /dev/null
++++ b/lib/rpp_power/rpp_power_policy.h
+@@ -0,0 +1,40 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later OR GPL-3.0-or-later */
++#ifndef __RPP_POWER_POLICY_H
++#define __RPP_POWER_POLICY_H
++
++#include <stdbool.h>
++#include "rpp_power_hw.h"
++
++enum rpp_power_action {
++	RPP_POWER_BOOT,
++	RPP_POWER_CHARGE_SCREEN,
++	RPP_POWER_SHUTDOWN,
++	RPP_POWER_INHIBIT,
++};
++
++struct rpp_power_reading {
++	bool pmic_valid;
++	bool battery_presence_valid;
++	bool battery_present;
++	bool charger_presence_valid;
++	bool charger_present;
++	bool voltage_valid;
++	int battery_voltage_uv;
++	bool charge_state_valid;
++	enum rpp_charge_state charge_state;
++	bool battery_overvoltage;
++	bool power_button_pressed;
++};
++
++struct rpp_power_limits {
++	bool validated;
++	int boot_min_voltage_uv;
++	int charge_screen_min_voltage_uv;
++	int maximum_battery_voltage_uv;
++};
++
++enum rpp_power_action rpp_power_decide(const struct rpp_power_reading *reading,
++				       const struct rpp_power_limits *limits,
++				       bool charging_screen_active);
++
++#endif
+diff --git a/lib/rpp_power/rpp_power_ui.c b/lib/rpp_power/rpp_power_ui.c
+new file mode 100644
+index 00000000..54b5d348
+--- /dev/null
++++ b/lib/rpp_power/rpp_power_ui.c
+@@ -0,0 +1,152 @@
++// SPDX-License-Identifier: GPL-2.0-or-later OR GPL-3.0-or-later
++#include "rpp_power_ui.h"
++
++#include <errno.h>
++
++#define RGB565(r, g, b) ((((r) & 0xf8) << 8) | (((g) & 0xfc) << 3) | ((b) >> 3))
++#define COLOR_BLACK RGB565(9, 12, 20)
++#define COLOR_FRAME RGB565(92, 120, 145)
++#define COLOR_GREEN RGB565(92, 220, 120)
++#define COLOR_YELLOW RGB565(250, 198, 64)
++#define COLOR_RED RGB565(235, 74, 74)
++#define COLOR_WHITE RGB565(230, 239, 244)
++
++void rpp_power_ui_init(struct rpp_power_ui *ui)
++{
++	if (ui) {
++		ui->state = RPP_UI_IDLE;
++		ui->screen_timeout = false;
++		ui->charging_screen_active = false;
++	}
++}
++
++enum rpp_power_ui_state rpp_power_ui_step(struct rpp_power_ui *ui,
++					  enum rpp_power_action action,
++					  enum rpp_power_ui_event event)
++{
++	if (!ui)
++		return RPP_UI_INHIBIT;
++	if (action == RPP_POWER_INHIBIT) {
++		ui->state = RPP_UI_INHIBIT;
++		return ui->state;
++	}
++	if (action == RPP_POWER_BOOT) {
++		ui->state = RPP_UI_BOOT;
++		ui->charging_screen_active = false;
++		return ui->state;
++	}
++	if (action == RPP_POWER_SHUTDOWN) {
++		ui->state = RPP_UI_SHUTDOWN;
++		ui->charging_screen_active = false;
++		return ui->state;
++	}
++	if (action != RPP_POWER_CHARGE_SCREEN) {
++		ui->state = RPP_UI_INHIBIT;
++		return ui->state;
++	}
++
++	ui->charging_screen_active = true;
++	switch (event) {
++	case RPP_UI_EVENT_TIMEOUT:
++		ui->screen_timeout = true;
++		ui->state = RPP_UI_SCREEN_OFF;
++		break;
++	case RPP_UI_EVENT_WAKE:
++	case RPP_UI_EVENT_POWER_BUTTON:
++		ui->screen_timeout = false;
++		ui->state = RPP_UI_CHARGING;
++		break;
++	case RPP_UI_EVENT_CHARGER_REMOVED:
++		ui->state = RPP_UI_SHUTDOWN;
++		ui->charging_screen_active = false;
++		break;
++	case RPP_UI_EVENT_POLL:
++	default:
++		if (!ui->screen_timeout)
++			ui->state = RPP_UI_CHARGING;
++		break;
++	}
++	return ui->state;
++}
++
++static void rect(rpp_pixel_fn pixel, void *ctx, unsigned int w, unsigned int h,
++		 unsigned int x, unsigned int y, unsigned int rw, unsigned int rh,
++		 rpp_u16 color)
++{
++	unsigned int xx, yy;
++
++	for (yy = y; yy < y + rh && yy < h; yy++)
++		for (xx = x; xx < x + rw && xx < w; xx++)
++			pixel(ctx, xx, yy, color);
++}
++
++static void line(rpp_pixel_fn pixel, void *ctx, unsigned int w, unsigned int h,
++		 unsigned int x0, unsigned int y0, unsigned int x1,
++		 unsigned int y1, rpp_u16 color)
++{
++	int x = x0, y = y0;
++	int dx = x1 >= x0 ? x1 - x0 : x0 - x1;
++	int dy = -(int)(y1 >= y0 ? y1 - y0 : y0 - y1);
++	int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
++	int err = dx + dy;
++
++	for (;;) {
++		if (x >= 0 && y >= 0 && (unsigned int)x < w && (unsigned int)y < h)
++			pixel(ctx, x, y, color);
++		if (x == (int)x1 && y == (int)y1)
++			break;
++		{
++			int twice_err = 2 * err;
++			if (twice_err >= dy) { err += dy; x += sx; }
++			if (twice_err <= dx) { err += dx; y += sy; }
++		}
++	}
++}
++
++int rpp_power_ui_draw(rpp_pixel_fn pixel, void *context,
++		      unsigned int width, unsigned int height,
++		      enum rpp_power_ui_state state)
++{
++	unsigned int i, cx, cy, scale;
++	rpp_u16 accent;
++
++	if (!pixel || !width || !height)
++		return -EINVAL;
++	for (i = 0; i < width * height; i++)
++		pixel(context, i % width, i / width, COLOR_BLACK);
++	if (state == RPP_UI_SCREEN_OFF)
++		return 0;
++	accent = state == RPP_UI_INHIBIT ? COLOR_RED :
++		 state == RPP_UI_BOOT ? COLOR_WHITE :
++		 state == RPP_UI_CHARGING ? COLOR_GREEN : COLOR_YELLOW;
++	scale = (width < height ? width / 160 : height / 120);
++	if (!scale)
++		scale = 1;
++	cx = width / 2;
++	cy = height / 2;
++
++	/* Original RPP pixel-art battery and lightning mark. */
++	rect(pixel, context, width, height, cx - 31 * scale, cy - 25 * scale,
++	     62 * scale, 50 * scale, COLOR_FRAME);
++	rect(pixel, context, width, height, cx - 27 * scale, cy - 21 * scale,
++	     54 * scale, 42 * scale, COLOR_BLACK);
++	rect(pixel, context, width, height, cx - 9 * scale, cy - 31 * scale,
++	     18 * scale, 6 * scale, COLOR_FRAME);
++	rect(pixel, context, width, height, cx - 20 * scale, cy - 13 * scale,
++	     40 * scale, 6 * scale, accent);
++	rect(pixel, context, width, height, cx - 20 * scale, cy - 3 * scale,
++	     40 * scale, 6 * scale, accent);
++	line(pixel, context, width, height, cx + 4 * scale, cy - 17 * scale,
++	     cx - 7 * scale, cy + 1 * scale, COLOR_YELLOW);
++	line(pixel, context, width, height, cx - 7 * scale, cy + 1 * scale,
++	     cx + 1 * scale, cy + 1 * scale, COLOR_YELLOW);
++	line(pixel, context, width, height, cx + 1 * scale, cy + 1 * scale,
++	     cx - 4 * scale, cy + 17 * scale, COLOR_YELLOW);
++	line(pixel, context, width, height, cx - 4 * scale, cy + 17 * scale,
++	     cx + 8 * scale, cy - 2 * scale, COLOR_YELLOW);
++	line(pixel, context, width, height, cx + 8 * scale, cy - 2 * scale,
++	     cx + 1 * scale, cy - 2 * scale, COLOR_YELLOW);
++	line(pixel, context, width, height, cx + 1 * scale, cy - 2 * scale,
++	     cx + 4 * scale, cy - 17 * scale, COLOR_YELLOW);
++	return 0;
++}
+diff --git a/lib/rpp_power/rpp_power_ui.h b/lib/rpp_power/rpp_power_ui.h
+new file mode 100644
+index 00000000..55a814b6
+--- /dev/null
++++ b/lib/rpp_power/rpp_power_ui.h
+@@ -0,0 +1,43 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later OR GPL-3.0-or-later */
++#ifndef __RPP_POWER_UI_H
++#define __RPP_POWER_UI_H
++
++#include <stdbool.h>
++#include <stdint.h>
++#include "rpp_power_policy.h"
++
++enum rpp_power_ui_state {
++	RPP_UI_IDLE,
++	RPP_UI_CHARGING,
++	RPP_UI_SCREEN_OFF,
++	RPP_UI_BOOT,
++	RPP_UI_SHUTDOWN,
++	RPP_UI_INHIBIT,
++};
++
++enum rpp_power_ui_event {
++	RPP_UI_EVENT_POLL,
++	RPP_UI_EVENT_TIMEOUT,
++	RPP_UI_EVENT_WAKE,
++	RPP_UI_EVENT_CHARGER_REMOVED,
++	RPP_UI_EVENT_POWER_BUTTON,
++};
++
++struct rpp_power_ui {
++	enum rpp_power_ui_state state;
++	bool screen_timeout;
++	bool charging_screen_active;
++};
++
++typedef void (*rpp_pixel_fn)(void *context, unsigned int x, unsigned int y,
++			     rpp_u16 rgb565);
++
++void rpp_power_ui_init(struct rpp_power_ui *ui);
++enum rpp_power_ui_state rpp_power_ui_step(struct rpp_power_ui *ui,
++					  enum rpp_power_action action,
++					  enum rpp_power_ui_event event);
++int rpp_power_ui_draw(rpp_pixel_fn pixel, void *context,
++		      unsigned int width, unsigned int height,
++		      enum rpp_power_ui_state state);
 +
 +#endif

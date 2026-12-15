@@ -1,8 +1,9 @@
 # RPP RK817 charging and battery research audit
 
-**Scope:** host-side audit for `open-boot-power-v1`, 2026-12-14. No console
-was connected, no PMIC registers were accessed, and no battery test was
-performed. Evidence classes below are kept separate.
+**Scope:** historical source audit and read-only Green evidence for
+`open-boot-power-v1`, updated 2026-12-15. Hardware observations are recorded
+separately in [the Green collection](green-2026-12-15.md). No charging test,
+PMIC write, or firmware deployment was performed.
 
 ## Evidence and provenance
 
@@ -19,6 +20,10 @@ performed. Evidence classes below are kept separate.
 | Upstream behavior | Fast-v1 enables RK8xx PMIC and regulator support but not an RK817 fuel-gauge or charging-display driver. It cannot provide calibrated readings or gauge-state handoff. | U-Boot pin `5508406582f6f7120dce0c4b3059819a41788db2`, saved fast-v1 `.config`, and upstream `drivers/power/pmic/rk8xx.c`. Generic PMIC initialization is not an RPP charger policy. |
 | Historical UI | KiddOS reads Linux power-supply sysfs and draws an indicator. It does not initialize the gauge or program charger limits. | Retro-KiddOS commit `2c70361853bfef5399415a0437a659abb76ddb9f`; battery docs commit `663995d`. |
 | Unverified | Cell chemistry/manufacturer limits, NTC wiring, shunt value, calibration coefficients, termination current, Linux/U-Boot gauge NVRAM ownership, and PMIC reset/default charging state are not established for the device. | No authoritative RPP battery specification or schematic was found in the audited local sources. These need electrical documentation and supervised Green measurements. |
+| Physical Green observation | The labeled 105050 pack is 3.7 V, 3000 mAh / 11.1 Wh with a two-wire connector. Charger insertion on PC USB reports AC online/charging with positive current; unplugged reports discharging and negative current. | Read-only stock Linux telemetry and physical label inspection; details in [Green evidence](green-2026-12-15.md). |
+| Active Green configuration | The live tree contains the RPP battery/charger properties and OCV table; phandles resolve to GPIO0_B3, GPIO2_C0, and the PX30 USB2 PHY extcon. | Retrieved from Green's active device tree; exact values and references are in [Green evidence](green-2026-12-15.md). |
+| Live RK817 registers | Live `e4-e7` differ from some DT requests: input clamp/current are 4.4 V/450 mA instead of requested 4.5 V/1.5 A, and analog termination is selected at 150 mA while DT says 52. Battery OVP and charger thermal foldback bits are clear. | Read-only regmap `registers` view; decoded against RK817 Rev 2.1 and pinned Linux driver. Full decode and limits are in [Green evidence](green-2026-12-15.md). |
+| Green voltage correlation | The pinned Linux two-point VCALIB formula converts the collected raw voltage to about 4.006 V, within 4 mV of stock sysfs 4.010 V. | Software-to-software correlation only; no independent meter calibration. Current conversion is gated because `bat_res=100` does not identify the physical shunt. |
 
 ## DT thresholds versus register programming
 
@@ -48,17 +53,21 @@ not establish physical battery or charger validation.
 
 ## Candidate boundary
 
-The candidate contains a pure policy function with no I/O. Host fixtures use
-synthetic 3.2/3.3/4.3 V limits; these values are test data, not proposed RPP
-limits. Zero-initialized or unvalidated limits and failed PMIC, presence,
-voltage, or status readings return `INHIBIT`. The tests also cover battery
-absence, charger insertion/removal, low voltage, power-button boot transition,
-and reported charge faults.
+The candidate now includes a read-only RK817 register reader, calibrated
+voltage conversion using the upstream/Linux VCALIB transform, raw signed
+current ADC reporting, charge and presence decoding, power-on source and
+button status, policy integration, and original RGB565 charging artwork with
+a simulated timeout/wake/unplug state machine. The live command is explicit:
+`rpp power status` reports data and always uses unvalidated limits, so policy
+returns `INHIBIT`; `rpp power simulate ...` exercises synthetic fixtures and
+may draw the artwork. Current conversion stays gated pending shunt evidence.
 
-The new code writes no PMIC registers and does not activate charging UI,
-polling, off-mode charging, shutdown, or battery measurement. There is no
-RPP-calibrated voltage/current implementation yet. Those features remain
-blocked on board-specific evidence and supervised Green validation.
+The new candidate writes no PMIC registers. Charging control, automatic
+off-mode entry, polling, low-battery boot prevention, charger-removal
+shutdown, and automatic power-button transitions remain gated. Synthetic
+3.2/3.3/4.3 V thresholds exist only in host/simulation fixtures. The exact
+enabled and gated boundary is in
+[`open-boot-power-v1.md`](../bootloader/open-boot-power-v1.md).
 
 ## References
 
