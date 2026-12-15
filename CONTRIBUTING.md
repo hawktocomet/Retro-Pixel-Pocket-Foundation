@@ -8,9 +8,15 @@ Contributions should make the platform more useful, maintainable, transparent, a
 
 ## Core principles
 
+### RPP-only hardware scope
+
+Target the FunnyPlaying Retro Pixel Pocket exclusively. Shared upstream SoC code is welcome, but maintaining support for unrelated handhelds is not a Foundation requirement. Prefer dedicated RPP board definitions and configuration. Replace components when they prevent openness, maintainability or correct hardware support.
+
 ### Open development
 
-- Prefer publicly accessible source code and documentation.
+- Require public, appropriately licensed source code for every replaceable software component in the finished platform.
+- Treat binary-only firmware and stock-image dependencies as blockers to full openness, not permanent shortcuts. The immutable silicon Boot ROM is the explicit exception.
+- Keep stock firmware as research and recovery evidence, not as an ingredient of the finished build.
 - Document the origin and version of third-party dependencies.
 - Identify applicable licenses and redistribution restrictions.
 - Do not introduce undocumented dependencies on personal files, private archives, or local machine state.
@@ -87,6 +93,6 @@ Avoid including personal information, credentials, or unrelated private files in
 
 ## Development direction
 
-The long-term goal is a firmware platform that developers can independently obtain, understand, build, modify, and extend.
+The long-term goal is an affordable, source-built embedded Linux platform that RPP developers can independently obtain, understand, build, modify, and extend. See the [project charter and roadmap](docs/ROADMAP.md) for acceptance criteria.
 
-Contributions that improve transparency, hardware compatibility, documentation, licensing clarity, and reproducibility are especially valuable.
+Contributions that improve transparency, RPP hardware support, documentation, licensing clarity, and reproducibility are especially valuable.
