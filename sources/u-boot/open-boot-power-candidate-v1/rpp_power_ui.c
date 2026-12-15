@@ -2,6 +2,8 @@
 #include "rpp_power_ui.h"
 
 #include <errno.h>
+#include <stdio.h>
+#include <string.h>
 
 #define RGB565(r, g, b) ((((r) & 0xf8) << 8) | (((g) & 0xfc) << 3) | ((b) >> 3))
 #define COLOR_BLACK RGB565(9, 12, 20)
@@ -10,6 +12,77 @@
 #define COLOR_YELLOW RGB565(250, 198, 64)
 #define COLOR_RED RGB565(235, 74, 74)
 #define COLOR_WHITE RGB565(230, 239, 244)
+
+static const char *charge_state_text(enum rpp_charge_state state)
+{
+	static const char *const names[] = {
+		"OFF", "DEAD/PRECHARGE", "TRICKLE", "CC/CV", "DONE",
+		"USB OVERVOLTAGE", "BATTERY TEMP FAULT", "TIMEOUT",
+	};
+
+	return state <= RPP_CHARGE_TIMEOUT ? names[state] : "INVALID";
+}
+
+int rpp_power_ui_format_telemetry(const struct rpp_power_telemetry *t,
+				  struct rpp_power_ui_frame *frame)
+{
+	const char *source, *fault;
+	rpp_s32 milliamps;
+	unsigned int mv;
+
+	if (!t || !frame || !t->valid)
+		return -EINVAL;
+	memset(frame, 0, sizeof(*frame));
+	if (t->boot_from_power_button && t->boot_from_charger)
+		source = "POWER BUTTON + USB";
+	else if (t->boot_from_power_button)
+		source = "POWER BUTTON";
+	else if (t->boot_from_charger)
+		source = "USB";
+	else
+		source = "UNKNOWN";
+	if (t->battery_overvoltage)
+		fault = "BATTERY OVP";
+	else if (t->charge_state >= RPP_CHARGE_USB_OVERVOLTAGE)
+		fault = charge_state_text(t->charge_state);
+	else
+		fault = "NONE REPORTED";
+	mv = (unsigned int)t->voltage_uv / 1000;
+	frame->line_count = 0;
+	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
+		 "RPP RK817 DIAGNOSTIC - READ ONLY");
+	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
+		 "Battery: %s", t->battery_present ? "PRESENT" : "ABSENT");
+	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
+		 "Voltage: %u.%03u V", mv / 1000, mv % 1000);
+	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
+		 "Current ADC: %d (0x%04x)", t->current_adc,
+		 (rpp_u16)t->current_adc);
+	if (t->current_valid) {
+		milliamps = t->current_ua >= 0 ?
+			(t->current_ua + 500) / 1000 :
+			(t->current_ua - 500) / 1000;
+		snprintf(frame->lines[frame->line_count++],
+			 RPP_POWER_UI_LINE_LENGTH,
+			 "Current est: %d mA* (10 mOhm DT)", milliamps);
+	} else {
+		snprintf(frame->lines[frame->line_count++],
+			 RPP_POWER_UI_LINE_LENGTH, "Current estimate: UNAVAILABLE");
+	}
+	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
+		 "*Provisional; shunt is electrically unverified");
+	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
+		 "Charger: %s", t->charger_present ? "PRESENT" : "ABSENT");
+	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
+		 "Charge status: %s", charge_state_text(t->charge_state));
+	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
+		 "Power-on source: %s", source);
+	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
+		 "Power button: %s", t->power_button_pressed ? "PRESSED" : "RELEASED");
+	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
+		 "Fault: %s", fault);
+	return 0;
+}
 
 void rpp_power_ui_init(struct rpp_power_ui *ui)
 {

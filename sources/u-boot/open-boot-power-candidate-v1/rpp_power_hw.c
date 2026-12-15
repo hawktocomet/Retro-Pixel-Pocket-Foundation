@@ -145,9 +145,11 @@ int rpp_power_read_telemetry(rpp_power_reg_read_fn read_reg, void *context,
 	rpp_u16 current_bits;
 	int ret;
 
-	if (!read_reg || !t)
+	if (!t)
 		return -EINVAL;
 	memset(t, 0, sizeof(*t));
+	if (!read_reg)
+		return -EINVAL;
 #define READ_FIELD(reg, field) do { \
 	ret = read8(read_reg, context, (reg), &t->field); \
 	if (ret) goto fail; \
@@ -176,7 +178,9 @@ int rpp_power_read_telemetry(rpp_power_reg_read_fn read_reg, void *context,
 	ret = read_be16(read_reg, context, REG_BAT_CUR_H, &current_bits);
 	if (ret)
 		goto fail;
-	t->current_adc = (rpp_s16)current_bits;
+	t->current_adc = current_bits & 0x8000 ?
+		(rpp_s16)((rpp_s32)current_bits - 0x10000) :
+		(rpp_s16)current_bits;
 	ret = read_be16(read_reg, context, REG_VCALIB0_H, &t->vcalib0);
 	if (ret)
 		goto fail;
@@ -184,8 +188,10 @@ int rpp_power_read_telemetry(rpp_power_reg_read_fn read_reg, void *context,
 	if (ret)
 		goto fail;
 
-	if ((t->chip_name & 0xf0) != 0x80)
-		return -ENODEV;
+	if (t->chip_name != 0x81) {
+		ret = -ENODEV;
+		goto fail;
+	}
 	t->battery_present = !!(status & CHRG_STATUS_BAT_PRESENT);
 	t->charger_present = !!((t->system_status_reg & SYS_STATUS_USB_INSERTED) ||
 				 (status & CHRG_STATUS_USB_PRESENT));
@@ -209,13 +215,15 @@ int rpp_power_read_telemetry(rpp_power_reg_read_fn read_reg, void *context,
 			     &t->charge_current_ua);
 	decode_usb_input(t->charge_in_reg, &t->usb_input_voltage_uv,
 			 &t->usb_input_current_ua);
-	if (rpp_power_convert_voltage(t->voltage_adc, t->vcalib0, t->vcalib1,
-				      &t->voltage_uv))
-		return -ERANGE;
+	ret = rpp_power_convert_voltage(t->voltage_adc, t->vcalib0,
+					t->vcalib1, &t->voltage_uv);
+	if (ret)
+		goto fail;
 	if (current_divisor) {
-		if (rpp_power_convert_current(t->current_adc, current_divisor,
-					      &t->current_ua))
-			return -ERANGE;
+		ret = rpp_power_convert_current(t->current_adc, current_divisor,
+						&t->current_ua);
+		if (ret)
+			goto fail;
 		t->current_valid = true;
 	}
 	t->valid = true;

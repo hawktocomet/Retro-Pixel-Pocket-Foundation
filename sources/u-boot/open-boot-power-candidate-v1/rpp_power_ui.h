@@ -6,6 +6,9 @@
 #include <stdint.h>
 #include "rpp_power_policy.h"
 
+#define RPP_POWER_UI_MAX_LINES 12
+#define RPP_POWER_UI_LINE_LENGTH 80
+
 enum rpp_power_ui_state {
 	RPP_UI_IDLE,
 	RPP_UI_CHARGING,
@@ -29,6 +32,11 @@ struct rpp_power_ui {
 	bool charging_screen_active;
 };
 
+struct rpp_power_ui_frame {
+	char lines[RPP_POWER_UI_MAX_LINES][RPP_POWER_UI_LINE_LENGTH];
+	unsigned int line_count;
+};
+
 typedef void (*rpp_pixel_fn)(void *context, unsigned int x, unsigned int y,
 			     rpp_u16 rgb565);
 
@@ -39,5 +47,7 @@ enum rpp_power_ui_state rpp_power_ui_step(struct rpp_power_ui *ui,
 int rpp_power_ui_draw(rpp_pixel_fn pixel, void *context,
 		      unsigned int width, unsigned int height,
 		      enum rpp_power_ui_state state);
+int rpp_power_ui_format_telemetry(const struct rpp_power_telemetry *telemetry,
+				  struct rpp_power_ui_frame *frame);
 
 #endif

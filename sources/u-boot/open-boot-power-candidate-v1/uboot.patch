@@ -233,18 +233,24 @@ index ce772e55..c30be32b 100644
  obj-$(CONFIG_CMD_LED) += led.o
 diff --git a/cmd/rpp_power.c b/cmd/rpp_power.c
 new file mode 100644
-index 00000000..c35b6925
+index 00000000..78f0c698
 --- /dev/null
 +++ b/cmd/rpp_power.c
-@@ -0,0 +1,239 @@
+@@ -0,0 +1,308 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later OR GPL-3.0-or-later
 +#include <command.h>
 +#include <dm.h>
 +#include <errno.h>
 +#include <power/pmic.h>
 +#include <video.h>
++#include <video_console.h>
 +#include <linux/errno.h>
++#include <linux/delay.h>
++#include <stdio.h>
 +#include <string.h>
++
++#define RPP_POWER_DIAGNOSTIC_SAMPLES 30
++#define RPP_POWER_DIAGNOSTIC_INTERVAL_MS 1000
 +
 +#include "../lib/rpp_power/rpp_power_hw.h"
 +#include "../lib/rpp_power/rpp_power_policy.h"
@@ -280,7 +286,7 @@ index 00000000..c35b6925
 +	}
 +}
 +
-+static int read_power(struct rpp_power_telemetry *t, struct udevice **pmic_out)
++static int read_power(struct rpp_power_telemetry *t, rpp_u32 current_divisor)
 +{
 +	struct udevice *pmic;
 +	int ret;
@@ -288,11 +294,9 @@ index 00000000..c35b6925
 +	ret = pmic_get("pmic@20", &pmic);
 +	if (ret)
 +		return ret;
-+	/* Current conversion stays disabled until the board shunt is verified. */
-+	ret = rpp_power_read_telemetry(uboot_reg_read, pmic, 0, t);
++	ret = rpp_power_read_telemetry(uboot_reg_read, pmic, current_divisor, t);
 +	if (ret)
 +		return ret;
-+	*pmic_out = pmic;
 +	return 0;
 +}
 +
@@ -334,10 +338,9 @@ index 00000000..c35b6925
 +	struct rpp_power_telemetry t;
 +	struct rpp_power_reading reading = { 0 };
 +	struct rpp_power_limits limits = { 0 };
-+	struct udevice *pmic;
 +	int ret;
 +
-+	ret = read_power(&t, &pmic);
++	ret = read_power(&t, 0);
 +	if (ret) {
 +		printf("RK817 telemetry unavailable: %d\n", ret);
 +		return CMD_RET_FAILURE;
@@ -392,8 +395,70 @@ index 00000000..c35b6925
 +		ret = video_sync(video, true);
 +	return ret;
 +}
++
++static int draw_text_frame(const struct rpp_power_ui_frame *frame)
++{
++	struct udevice *video, *console;
++	unsigned int row;
++	int ret;
++
++	ret = uclass_first_device_err(UCLASS_VIDEO, &video);
++	if (ret)
++		return ret;
++	ret = uclass_first_device_err(UCLASS_VIDEO_CONSOLE, &console);
++	if (ret)
++		return ret;
++	ret = video_clear(video);
++	if (ret)
++		return ret;
++	for (row = 0; row < frame->line_count; row++) {
++		vidconsole_position_cursor(console, 0, row);
++		ret = vidconsole_put_string(console, frame->lines[row]);
++		if (ret)
++			return ret;
++		ret = vidconsole_put_string(console, "\n");
++		if (ret)
++			return ret;
++	}
++	return video_sync(video, true);
++}
++
++static int do_power_screen(void)
++{
++	struct rpp_power_telemetry t;
++	struct rpp_power_ui_frame frame;
++	unsigned int sample;
++	int ret;
++
++	for (sample = 0; sample < RPP_POWER_DIAGNOSTIC_SAMPLES; sample++) {
++		ret = read_power(&t, RPP_POWER_CURRENT_DIVISOR_10MOHM);
++		if (!ret)
++			ret = rpp_power_ui_format_telemetry(&t, &frame);
++		if (ret) {
++			memset(&frame, 0, sizeof(frame));
++			snprintf(frame.lines[0], RPP_POWER_UI_LINE_LENGTH,
++				 "RK817 READ FAILED (%d)", ret);
++			snprintf(frame.lines[1], RPP_POWER_UI_LINE_LENGTH,
++				 "No power-control action was taken");
++			frame.line_count = 2;
++			draw_text_frame(&frame);
++			return CMD_RET_FAILURE;
++		}
++		ret = draw_text_frame(&frame);
++		if (ret)
++			return CMD_RET_FAILURE;
++		if (sample + 1 < RPP_POWER_DIAGNOSTIC_SAMPLES)
++			mdelay(RPP_POWER_DIAGNOSTIC_INTERVAL_MS);
++	}
++	return 0;
++}
 +#else
 +static int draw_screen(enum rpp_power_ui_state state)
++{
++	return -ENOTSUPP;
++}
++
++static int do_power_screen(void)
 +{
 +	return -ENOTSUPP;
 +}
@@ -464,6 +529,9 @@ index 00000000..c35b6925
 +	if (argc == 3 && !strcmp(argv[1], "power") &&
 +	    !strcmp(argv[2], "status"))
 +		return do_power_status();
++	if (argc == 3 && !strcmp(argv[1], "power") &&
++	    !strcmp(argv[2], "screen"))
++		return do_power_screen();
 +	if (argc == 4 && !strcmp(argv[1], "power") &&
 +	    !strcmp(argv[2], "simulate"))
 +		return do_power_simulate(argv[3]);
@@ -474,6 +542,7 @@ index 00000000..c35b6925
 +	rpp, 4, 0, do_rpp_power,
 +	"Retro Pixel Pocket power diagnostics",
 +	"power status\n"
++	"rpp power screen (30 read-only samples on the video console)\n"
 +	"rpp power simulate {charging|button|unplug|timeout|wake|low|fault|invalid}"
 +);
 diff --git a/configs/rppocket_defconfig b/configs/rppocket_defconfig
@@ -1783,10 +1852,10 @@ index 00000000..cdecf52b
 +obj-$(CONFIG_CMD_RPP_POWER) += rpp_power_hw.o rpp_power_policy.o rpp_power_ui.o
 diff --git a/lib/rpp_power/rpp_power_hw.c b/lib/rpp_power/rpp_power_hw.c
 new file mode 100644
-index 00000000..8ea32789
+index 00000000..974c2b2f
 --- /dev/null
 +++ b/lib/rpp_power/rpp_power_hw.c
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,235 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later OR GPL-3.0-or-later
 +#include "rpp_power_hw.h"
 +
@@ -1934,9 +2003,11 @@ index 00000000..8ea32789
 +	rpp_u16 current_bits;
 +	int ret;
 +
-+	if (!read_reg || !t)
++	if (!t)
 +		return -EINVAL;
 +	memset(t, 0, sizeof(*t));
++	if (!read_reg)
++		return -EINVAL;
 +#define READ_FIELD(reg, field) do { \
 +	ret = read8(read_reg, context, (reg), &t->field); \
 +	if (ret) goto fail; \
@@ -1965,7 +2036,9 @@ index 00000000..8ea32789
 +	ret = read_be16(read_reg, context, REG_BAT_CUR_H, &current_bits);
 +	if (ret)
 +		goto fail;
-+	t->current_adc = (rpp_s16)current_bits;
++	t->current_adc = current_bits & 0x8000 ?
++		(rpp_s16)((rpp_s32)current_bits - 0x10000) :
++		(rpp_s16)current_bits;
 +	ret = read_be16(read_reg, context, REG_VCALIB0_H, &t->vcalib0);
 +	if (ret)
 +		goto fail;
@@ -1973,8 +2046,10 @@ index 00000000..8ea32789
 +	if (ret)
 +		goto fail;
 +
-+	if ((t->chip_name & 0xf0) != 0x80)
-+		return -ENODEV;
++	if (t->chip_name != 0x81) {
++		ret = -ENODEV;
++		goto fail;
++	}
 +	t->battery_present = !!(status & CHRG_STATUS_BAT_PRESENT);
 +	t->charger_present = !!((t->system_status_reg & SYS_STATUS_USB_INSERTED) ||
 +				 (status & CHRG_STATUS_USB_PRESENT));
@@ -1998,13 +2073,15 @@ index 00000000..8ea32789
 +			     &t->charge_current_ua);
 +	decode_usb_input(t->charge_in_reg, &t->usb_input_voltage_uv,
 +			 &t->usb_input_current_ua);
-+	if (rpp_power_convert_voltage(t->voltage_adc, t->vcalib0, t->vcalib1,
-+				      &t->voltage_uv))
-+		return -ERANGE;
++	ret = rpp_power_convert_voltage(t->voltage_adc, t->vcalib0,
++					t->vcalib1, &t->voltage_uv);
++	if (ret)
++		goto fail;
 +	if (current_divisor) {
-+		if (rpp_power_convert_current(t->current_adc, current_divisor,
-+					      &t->current_ua))
-+			return -ERANGE;
++		ret = rpp_power_convert_current(t->current_adc, current_divisor,
++						&t->current_ua);
++		if (ret)
++			goto fail;
 +		t->current_valid = true;
 +	}
 +	t->valid = true;
@@ -2016,10 +2093,10 @@ index 00000000..8ea32789
 +}
 diff --git a/lib/rpp_power/rpp_power_hw.h b/lib/rpp_power/rpp_power_hw.h
 new file mode 100644
-index 00000000..70d97acc
+index 00000000..6a0fa9ca
 --- /dev/null
 +++ b/lib/rpp_power/rpp_power_hw.h
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,84 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later OR GPL-3.0-or-later */
 +#ifndef __RPP_POWER_HW_H
 +#define __RPP_POWER_HW_H
@@ -2032,6 +2109,9 @@ index 00000000..70d97acc
 +typedef signed short rpp_s16;
 +typedef signed int rpp_s32;
 +typedef signed long long rpp_s64;
++
++/* Upstream divisor for the stock RPP DT's provisional 10 mOhm shunt. */
++#define RPP_POWER_CURRENT_DIVISOR_10MOHM 1U
 +
 +typedef int (*rpp_power_reg_read_fn)(void *context, rpp_u8 reg,
 +				     rpp_u8 *value);
@@ -2211,14 +2291,16 @@ index 00000000..5711f599
 +#endif
 diff --git a/lib/rpp_power/rpp_power_ui.c b/lib/rpp_power/rpp_power_ui.c
 new file mode 100644
-index 00000000..54b5d348
+index 00000000..bdac075d
 --- /dev/null
 +++ b/lib/rpp_power/rpp_power_ui.c
-@@ -0,0 +1,152 @@
+@@ -0,0 +1,225 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later OR GPL-3.0-or-later
 +#include "rpp_power_ui.h"
 +
 +#include <errno.h>
++#include <stdio.h>
++#include <string.h>
 +
 +#define RGB565(r, g, b) ((((r) & 0xf8) << 8) | (((g) & 0xfc) << 3) | ((b) >> 3))
 +#define COLOR_BLACK RGB565(9, 12, 20)
@@ -2227,6 +2309,77 @@ index 00000000..54b5d348
 +#define COLOR_YELLOW RGB565(250, 198, 64)
 +#define COLOR_RED RGB565(235, 74, 74)
 +#define COLOR_WHITE RGB565(230, 239, 244)
++
++static const char *charge_state_text(enum rpp_charge_state state)
++{
++	static const char *const names[] = {
++		"OFF", "DEAD/PRECHARGE", "TRICKLE", "CC/CV", "DONE",
++		"USB OVERVOLTAGE", "BATTERY TEMP FAULT", "TIMEOUT",
++	};
++
++	return state <= RPP_CHARGE_TIMEOUT ? names[state] : "INVALID";
++}
++
++int rpp_power_ui_format_telemetry(const struct rpp_power_telemetry *t,
++				  struct rpp_power_ui_frame *frame)
++{
++	const char *source, *fault;
++	rpp_s32 milliamps;
++	unsigned int mv;
++
++	if (!t || !frame || !t->valid)
++		return -EINVAL;
++	memset(frame, 0, sizeof(*frame));
++	if (t->boot_from_power_button && t->boot_from_charger)
++		source = "POWER BUTTON + USB";
++	else if (t->boot_from_power_button)
++		source = "POWER BUTTON";
++	else if (t->boot_from_charger)
++		source = "USB";
++	else
++		source = "UNKNOWN";
++	if (t->battery_overvoltage)
++		fault = "BATTERY OVP";
++	else if (t->charge_state >= RPP_CHARGE_USB_OVERVOLTAGE)
++		fault = charge_state_text(t->charge_state);
++	else
++		fault = "NONE REPORTED";
++	mv = (unsigned int)t->voltage_uv / 1000;
++	frame->line_count = 0;
++	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
++		 "RPP RK817 DIAGNOSTIC - READ ONLY");
++	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
++		 "Battery: %s", t->battery_present ? "PRESENT" : "ABSENT");
++	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
++		 "Voltage: %u.%03u V", mv / 1000, mv % 1000);
++	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
++		 "Current ADC: %d (0x%04x)", t->current_adc,
++		 (rpp_u16)t->current_adc);
++	if (t->current_valid) {
++		milliamps = t->current_ua >= 0 ?
++			(t->current_ua + 500) / 1000 :
++			(t->current_ua - 500) / 1000;
++		snprintf(frame->lines[frame->line_count++],
++			 RPP_POWER_UI_LINE_LENGTH,
++			 "Current est: %d mA* (10 mOhm DT)", milliamps);
++	} else {
++		snprintf(frame->lines[frame->line_count++],
++			 RPP_POWER_UI_LINE_LENGTH, "Current estimate: UNAVAILABLE");
++	}
++	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
++		 "*Provisional; shunt is electrically unverified");
++	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
++		 "Charger: %s", t->charger_present ? "PRESENT" : "ABSENT");
++	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
++		 "Charge status: %s", charge_state_text(t->charge_state));
++	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
++		 "Power-on source: %s", source);
++	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
++		 "Power button: %s", t->power_button_pressed ? "PRESSED" : "RELEASED");
++	snprintf(frame->lines[frame->line_count++], RPP_POWER_UI_LINE_LENGTH,
++		 "Fault: %s", fault);
++	return 0;
++}
 +
 +void rpp_power_ui_init(struct rpp_power_ui *ui)
 +{
@@ -2369,10 +2522,10 @@ index 00000000..54b5d348
 +}
 diff --git a/lib/rpp_power/rpp_power_ui.h b/lib/rpp_power/rpp_power_ui.h
 new file mode 100644
-index 00000000..55a814b6
+index 00000000..1266ec93
 --- /dev/null
 +++ b/lib/rpp_power/rpp_power_ui.h
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,53 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later OR GPL-3.0-or-later */
 +#ifndef __RPP_POWER_UI_H
 +#define __RPP_POWER_UI_H
@@ -2380,6 +2533,9 @@ index 00000000..55a814b6
 +#include <stdbool.h>
 +#include <stdint.h>
 +#include "rpp_power_policy.h"
++
++#define RPP_POWER_UI_MAX_LINES 12
++#define RPP_POWER_UI_LINE_LENGTH 80
 +
 +enum rpp_power_ui_state {
 +	RPP_UI_IDLE,
@@ -2404,6 +2560,11 @@ index 00000000..55a814b6
 +	bool charging_screen_active;
 +};
 +
++struct rpp_power_ui_frame {
++	char lines[RPP_POWER_UI_MAX_LINES][RPP_POWER_UI_LINE_LENGTH];
++	unsigned int line_count;
++};
++
 +typedef void (*rpp_pixel_fn)(void *context, unsigned int x, unsigned int y,
 +			     rpp_u16 rgb565);
 +
@@ -2414,5 +2575,7 @@ index 00000000..55a814b6
 +int rpp_power_ui_draw(rpp_pixel_fn pixel, void *context,
 +		      unsigned int width, unsigned int height,
 +		      enum rpp_power_ui_state state);
++int rpp_power_ui_format_telemetry(const struct rpp_power_telemetry *telemetry,
++				  struct rpp_power_ui_frame *frame);
 +
 +#endif

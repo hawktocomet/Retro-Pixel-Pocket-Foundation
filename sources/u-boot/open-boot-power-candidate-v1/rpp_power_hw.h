@@ -11,6 +11,9 @@ typedef signed short rpp_s16;
 typedef signed int rpp_s32;
 typedef signed long long rpp_s64;
 
+/* Upstream divisor for the stock RPP DT's provisional 10 mOhm shunt. */
+#define RPP_POWER_CURRENT_DIVISOR_10MOHM 1U
+
 typedef int (*rpp_power_reg_read_fn)(void *context, rpp_u8 reg,
 				     rpp_u8 *value);
 

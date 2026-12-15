@@ -49,12 +49,14 @@ settling delay have passed physical validation on Green. See
 
 `dev/open-boot-power-v1` now builds read-only RK817 telemetry, software
 voltage conversion, diagnostic power-policy integration, simulated charging
-graphics/state transitions and host tests. The explicit status command does
-not take automatic actions. Current conversion and all automatic charging,
+graphics/state transitions, and a separate display-only diagnostic boot
+configuration. The screen shows a provisional current estimate from the
+stock DT 10 mΩ setting while labeling it electrically unverified. The normal
+fast-v1-based boot remains unchanged and all automatic charging,
 boot-prevention and shutdown behavior remain gated. Green's live DT and
 register evidence shows input-current/clamp and termination discrepancies,
-disabled battery OVP and thermal foldback, and unresolved shunt and battery
-temperature sensing. See the [power candidate](bootloader/open-boot-power-v1.md),
+disabled battery OVP and thermal foldback, and unverified physical shunt and
+battery temperature sensing. See the [power candidate](bootloader/open-boot-power-v1.md),
 [Green evidence](power/green-2026-12-15.md) and [RK817 audit](power/rk817-audit.md).
 
 The stock Linux diagnostic payload remains temporary. There is not yet a

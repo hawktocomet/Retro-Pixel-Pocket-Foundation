@@ -51,11 +51,12 @@ display handoff, and 250 ms panel settling delay are physically validated.
 See [open boot fast v1](docs/bootloader/open-boot-fast-v1.md).
 
 The `open-boot-power-v1` branch adds a compiled, read-only RK817 telemetry
-command, VCALIB voltage conversion, raw current ADC reporting, simulated
-power policy and original charging artwork. It does not program the PMIC or
-take automatic power actions. Current conversion, charging, low-battery boot
-prevention and charger-removal shutdown remain gated pending electrical
-evidence and supervised validation. See the
+command, a separate display-only diagnostic boot configuration, VCALIB voltage
+conversion, raw and provisional 10 mΩ current reporting, simulated power
+policy and original charging artwork. The shunt conversion is explicitly
+electrically unverified. It does not program the PMIC or take automatic power
+actions. Charging, low-battery boot prevention and charger-removal shutdown
+remain gated pending electrical evidence and supervised validation. See the
 [candidate record](docs/bootloader/open-boot-power-v1.md) and
 [RK817 research audit](docs/power/rk817-audit.md). A complete independently
 built Linux image has not yet been established.

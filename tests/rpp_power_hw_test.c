@@ -75,6 +75,7 @@ static void test_register_telemetry(void)
 {
 	struct fake_pmic p = fixture();
 	struct rpp_power_telemetry t;
+	struct rpp_power_ui_frame frame;
 	int ret = rpp_power_read_telemetry(fake_read, &p, 0, &t);
 	assert(ret == 0 && t.valid);
 	assert(t.battery_present && !t.charger_present);
@@ -90,6 +91,18 @@ static void test_register_telemetry(void)
 	assert(t.temperature_high_threshold == 0 && t.temperature_low_threshold == 0xff);
 	assert(!t.charge_timer_enabled && !t.trickle_timer_enabled);
 	assert(p.writes == 0);
+	assert(rpp_power_read_telemetry(fake_read, &p,
+			RPP_POWER_CURRENT_DIVISOR_10MOHM, &t) == 0);
+	assert(t.current_valid && t.current_ua == -349848);
+	assert(rpp_power_ui_format_telemetry(&t, &frame) == 0);
+	assert(frame.line_count == 11);
+	assert(strstr(frame.lines[3], "-2034 (0xf80e)"));
+	assert(strstr(frame.lines[4], "-350 mA*"));
+	assert(strstr(frame.lines[5], "electrically unverified"));
+	assert(strstr(frame.lines[8], "POWER BUTTON"));
+	assert(strstr(frame.lines[9], "RELEASED"));
+	for (unsigned int i = 0; i < frame.line_count; i++)
+		assert(strlen(frame.lines[i]) < 60);
 
 	p.regs[0xeb] = 0x83; /* Battery, USB present, USB effective. */
 	p.regs[0xf0] = 0x40;
@@ -125,6 +138,19 @@ static void test_errors_and_conversions(void)
 	assert(rpp_power_read_telemetry(fake_read, &p, 1, &t) == -EIO);
 	assert(!t.valid && !t.battery_present && p.writes == 0);
 	assert(rpp_power_read_telemetry(fake_read, &p, 0, &t) != 0);
+	p.fail_reg = -1;
+	p.regs[0xed] = 0x71;
+	assert(rpp_power_read_telemetry(fake_read, &p, 1, &t) == -ENODEV);
+	assert(!t.valid && t.chip_name == 0);
+	p.regs[0xed] = 0x82;
+	assert(rpp_power_read_telemetry(fake_read, &p, 1, &t) == -ENODEV);
+	assert(!t.valid && t.chip_name == 0);
+	p.regs[0xed] = 0x81;
+	set16(&p, 0x95, 0x7ff9);
+	assert(rpp_power_read_telemetry(fake_read, &p, 1, &t) == -EINVAL);
+	assert(!t.valid && t.voltage_adc == 0);
+	assert(rpp_power_read_telemetry(NULL, &p, 1, &t) == -EINVAL);
+	assert(!t.valid && t.voltage_adc == 0);
 }
 
 static struct rpp_power_reading reading(void)

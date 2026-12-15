@@ -23,7 +23,7 @@ PMIC write, or firmware deployment was performed.
 | Physical Green observation | The labeled 105050 pack is 3.7 V, 3000 mAh / 11.1 Wh with a two-wire connector. Charger insertion on PC USB reports AC online/charging with positive current; unplugged reports discharging and negative current. | Read-only stock Linux telemetry and physical label inspection; details in [Green evidence](green-2026-12-15.md). |
 | Active Green configuration | The live tree contains the RPP battery/charger properties and OCV table; phandles resolve to GPIO0_B3, GPIO2_C0, and the PX30 USB2 PHY extcon. | Retrieved from Green's active device tree; exact values and references are in [Green evidence](green-2026-12-15.md). |
 | Live RK817 registers | Live `e4-e7` differ from some DT requests: input clamp/current are 4.4 V/450 mA instead of requested 4.5 V/1.5 A, and analog termination is selected at 150 mA while DT says 52. Battery OVP and charger thermal foldback bits are clear. | Read-only regmap `registers` view; decoded against RK817 Rev 2.1 and pinned Linux driver. Full decode and limits are in [Green evidence](green-2026-12-15.md). |
-| Green voltage correlation | The pinned Linux two-point VCALIB formula converts the collected raw voltage to about 4.006 V, within 4 mV of stock sysfs 4.010 V. | Software-to-software correlation only; no independent meter calibration. Current conversion is gated because `bat_res=100` does not identify the physical shunt. |
+| Green voltage/current correlation | The pinned Linux two-point VCALIB formula converts the collected raw voltage to about 4.006 V, within 4 mV of stock sysfs 4.010 V. The stock RPP DT uses `bat_res=100`, interpreted by its BSP convention as a 10 mΩ sample resistor; the upstream formula gives about −350 mA for the captured raw ADC. | Both are software correlations only: voltage differs from Linux sysfs by about 4 mV, and the provisional current estimate differs by about 20 mA from Linux sysfs. Neither has been checked against a meter, and the board resistor has not been physically verified. The dedicated screen labels the current estimate unverified and preserves the raw ADC. |
 
 ## DT thresholds versus register programming
 
@@ -53,17 +53,17 @@ not establish physical battery or charger validation.
 
 ## Candidate boundary
 
-The candidate now includes a read-only RK817 register reader, calibrated
-voltage conversion using the upstream/Linux VCALIB transform, raw signed
-current ADC reporting, charge and presence decoding, power-on source and
-button status, policy integration, and original RGB565 charging artwork with
-a simulated timeout/wake/unplug state machine. The live command is explicit:
-`rpp power status` reports data and always uses unvalidated limits, so policy
-returns `INHIBIT`; `rpp power simulate ...` exercises synthetic fixtures and
-may draw the artwork. Current conversion stays gated pending shunt evidence.
+The candidate includes a read-only RK817 register reader, voltage conversion
+using the upstream/Linux VCALIB transform, signed current ADC and a provisional
+stock-DT 10 mΩ conversion for a dedicated diagnostic screen, charge and
+presence decoding, power-on source and button status, and an explicit command
+integrated with fail-closed policy. `rpp power status` does not act;
+`rpp power simulate ...` exercises synthetic fixtures and may draw the
+original RGB565 charging artwork.
 
-The new candidate writes no PMIC registers. Charging control, automatic
-off-mode entry, polling, low-battery boot prevention, charger-removal
+The new candidate writes no PMIC registers. Diagnostic-only polling occurs
+once a second for 30 samples in the dedicated image. Charging control,
+automatic off-mode entry, low-battery boot prevention, charger-removal
 shutdown, and automatic power-button transitions remain gated. Synthetic
 3.2/3.3/4.3 V thresholds exist only in host/simulation fixtures. The exact
 enabled and gated boundary is in
