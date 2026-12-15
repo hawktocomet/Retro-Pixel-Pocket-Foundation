@@ -44,9 +44,9 @@ Open source also means making the build process transparent: a clean checkout an
 
 ## Current status
 
-The reference boot chain has been reconstructed and a source-built legacy U-Boot and RPP device tree have passed physical testing, including a clean build from published sources. This is an important reference milestone, not a completed open-source boot chain: early Rockchip DDR initialization, miniloader and trusted firmware are still binary dependencies, and the test environment uses stock Linux and boot media contents.
+A dedicated mainline U-Boot RPP port, with source-built DDR3 TPL, SPL and Trusted Firmware-A BL31, successfully booted the stock Linux diagnostic payload on Green. The complete installed early boot region was verified against the compiled image. No proprietary early boot firmware binaries are needed for this demonstrated boot path.
 
-The next milestone is to investigate source-built replacements for the early boot stages, then construct an independent boot medium. Mainline U-Boot and Trusted Firmware-A are candidates, not commitments. A complete source-built Linux image has not yet been established.
+See [open boot v1: design, build and physical validation](docs/bootloader/open-boot-v1.md). Display and charging support, clean-build reproduction, licensing review and independent SD image construction remain outstanding. The earlier legacy boot chain remains a reference and recovery mechanism. A complete source-built Linux image has not yet been established.
 
 See the **[project charter and roadmap](docs/ROADMAP.md)** for acceptance criteria, stage status and the remaining blockers.
 
