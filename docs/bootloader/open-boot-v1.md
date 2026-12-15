@@ -1,6 +1,6 @@
 # Chapter 1B — RPP open boot v1
 
-Status: first physical Linux handoff passed on Green on December 14, 2026 (local time). The tested board port is an initial source-built boot chain, not a complete production bootloader. The exact source bundle was frozen and its uploaded archive verified; publication of the bundle is a separate step. The original legacy boot chain remains a recovery reference.
+Status: first physical Linux handoff passed on Green on December 14, 2026 (local time). The tested board port is an initial source-built boot chain, not a complete production bootloader. The exact source bundle was frozen and published in commit 78dbfa8. The user verified all four source checksums immediately before committing and pushing; all five published files were subsequently retrieved from that commit. The original legacy boot chain remains a recovery reference.
 
 ## Architecture and source provenance
 
@@ -10,7 +10,7 @@ The immutable RK3326 Boot ROM loads source-built U-Boot TPL and SPL from the SD 
 - Trusted Firmware-A LTS v2.12.15: https://github.com/ARM-software/arm-trusted-firmware/tree/145dd880fed06ed3178dc6e58af4981d9995a7ba
 - Foundation patch: six files, 247 added lines. Dedicated TARGET_RPPOCKET, SYS_VENDOR=funnyplaying, SYS_BOARD=rppocket, compatible funnyplaying,rppocket and rockchip,rk3326. Shared PX30 initialization is reused, without ODROID board detection. The patch is based on the pinned upstream source, not on the legacy port.
 
-The frozen bundle is intended for `sources/u-boot/open-boot-v1/` and consists of:
+The frozen bundle is published at [`sources/u-boot/open-boot-v1/`](../../sources/u-boot/open-boot-v1/) and consists of:
 
 | File | SHA-256 |
 | --- | --- |
@@ -31,7 +31,7 @@ SDMMC at 0xff370000 has a four-bit bus, GPIO1_D2–D5 data, GPIO1_D6 clock, GPIO
 
 This is the recorded successful build procedure adapted to a fresh workspace; a new clean build from the published bundle is still required. It assumes an Arch Linux host with native build tools, aarch64-linux-gnu cross compiler/binutils, Make, Git, Python and other U-Boot/TF-A prerequisites installed. GCC cross 16.2.0 is recorded in build.config. Missing packages installed during the reference build were python-setuptools, swig and python-pyelftools. Complete prerequisite and toolchain pinning remains outstanding. Do not claim binary reproducibility.
 
-After the bundle is published, set BUNDLE to its absolute directory in a Foundation checkout. In Bash:
+Set BUNDLE to its absolute directory in a Foundation checkout. In Bash:
 
 ```bash
 (
