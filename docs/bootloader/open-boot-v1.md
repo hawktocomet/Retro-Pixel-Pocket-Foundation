@@ -92,3 +92,22 @@ The active single-rank DDR3 geometry is consistent between the two; the flag and
 - The stock Linux payload and stock-derived partition/filesystem layout are still present. No claim of an entirely source-built operating system or open peripheral firmware is made.
 - Audit inherited configuration and firmware dependencies, verify licenses and attribution, preserve the exact known-good baseline, and conduct clean build and repeated physical testing.
 - Port display and power/charging behavior using the legacy investigation as evidence. Then construct an independent boot medium without stock-image extraction.
+
+## Independent clean-build validation — December 14, 2026
+
+- Fresh upstream checkouts matched pinned revisions.
+- Published patch and configuration verified.
+- BL31 and complete U-Boot compilation passed.
+- FIT component sizes and load addresses matched.
+- Green booted Linux 4.4.189 successfully.
+- Installed bootloader checksum verified through SSH.
+- Blue and Purple remained untouched.
+
+Clean-build artifact SHA-256:
+
+- BL31: fcc8ba95d287605989f220dea093cfdbda80ca1c8c6a6dbe7d848485c15f73c8
+- Combined: 91151a712d35cc106d277706d767f7bf8b3c026a9d3ea2c99ceeb2af3d553311
+- Padded: 1abad65fa2e36bf28dbcd65599f0c2f9f8d5103cd59a15f6e62964f08f73729b
+
+Functional reproducibility demonstrated for normal boot.
+Binary reproducibility and extended reliability remain outstanding.
