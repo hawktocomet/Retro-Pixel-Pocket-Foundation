@@ -1,6 +1,8 @@
 # Retro Pixel Pocket Foundation
 
-An open-source, reusable firmware foundation for the FunnyPlaying Retro Pixel Pocket.
+**Make the FunnyPlaying Retro Pixel Pocket (RPP) an affordable, fully open-source embedded Linux development platform for education, experimentation and customization.**
+
+The RPP is our only hardware target. The Foundation is the platform, not an application or a general-purpose handheld distribution.
 
 The goal is to make the hardware understandable, customizable, and reproducible: developers should be able to start with documented public sources, follow the build instructions, and produce a working firmware image without relying on private archives, undocumented files, or the original developer's machine.
 
@@ -9,10 +11,10 @@ The goal is to make the hardware understandable, customizable, and reproducible:
 - Provide a reusable foundation independent of any particular frontend.
 - Document the hardware, boot process, operating system, drivers, and system services.
 - Publish original source code, build scripts, configuration, patches, and documentation.
-- Use publicly obtainable dependencies with clear licensing and provenance.
+- Require publicly available, appropriately licensed source code for every replaceable software component in the finished platform.
 - Make firmware builds reproducible and approachable for other developers.
 - Prefer upstream projects and upstream contributions where practical.
-- Clearly identify proprietary, unavailable, or redistribution-restricted components.
+- Identify proprietary, unavailable, or redistribution-restricted components as blockers to full openness; replace them rather than silently accepting them.
 
 ## Project boundaries
 
@@ -32,7 +34,9 @@ It does not own a particular user interface, game library, child profile system,
 
 ## Open-source commitment
 
-We aim to make this project fully open source to the greatest extent legally and technically possible.
+Our acceptance standard is a source-built platform from the immutable silicon Boot ROM handoff upward. The Boot ROM is outside our control; any additional inaccessible firmware dependency must be explicitly investigated and treated as a blocker to the full-source goal. The hardware itself is not claimed to be open-source hardware.
+
+A developer should be able to construct a bootable SD image from scratch using documented public source code, without extracting the stock image or downloading proprietary firmware binaries. Stock firmware is a research and recovery reference, not a finished-build dependency. We may replace any component to meet this goal.
 
 Original project code and tooling will be publicly available under clearly identified licenses. Third-party components will retain their respective licenses and attribution requirements. We will document components that cannot legally be redistributed or whose licensing remains unclear rather than silently depending on them.
 
@@ -40,11 +44,11 @@ Open source also means making the build process transparent: a clean checkout an
 
 ## Current status
 
-The project is being established as a separate repository.
+The reference boot chain has been reconstructed and a source-built legacy U-Boot and RPP device tree have passed physical testing, including a clean build from published sources. This is an important reference milestone, not a completed open-source boot chain: early Rockchip DDR initialization, miniloader and trusted firmware are still binary dependencies, and the test environment uses stock Linux and boot media contents.
 
-Prior research has already examined the stock firmware, boot process, Linux kernel, bootloader, device tree, hardware services, and available build tooling. That work will be incorporated here incrementally, with recovered artifacts and technical conclusions verified before being treated as authoritative.
+The next milestone is to investigate source-built replacements for the early boot stages, then construct an independent boot medium. Mainline U-Boot and Trusted Firmware-A are candidates, not commitments. A complete source-built Linux image has not yet been established.
 
-A complete, independently reproducible firmware build has not yet been established.
+See the **[project charter and roadmap](docs/ROADMAP.md)** for acceptance criteria, stage status and the remaining blockers.
 
 ## Repository contents
 
