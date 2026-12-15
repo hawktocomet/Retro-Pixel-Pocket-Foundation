@@ -27,7 +27,7 @@ The immutable silicon Boot ROM is outside project control and is the explicit ex
 | Stage | Objective | Status |
 | --- | --- | --- |
 | 1A — Reference boot chain | Identify and reconstruct the stock layout, build RPP-specific legacy U-Boot and its external device tree, validate boot and charge behavior | Functional milestone achieved |
-| 1B — Open early firmware | Replace binary DDR initialization, miniloader and BL31; validate RPP-specific bootloader hardware support | First Linux handoff passed; display, charging and qualification outstanding |
+| 1B — Open early firmware | Replace binary DDR initialization, miniloader and BL31; validate RPP-specific bootloader hardware support | Source-built TPL, SPL, TF-A and mainline U-Boot; display and fast-boot milestones physically validated on Green; power candidate remains electrically unvalidated |
 | 1C — Independent boot medium | Construct partition table, boot filesystem, configuration and complete source-built boot chain without cloning or extracting stock image; validate handoff to a test payload | Outstanding |
 | 2 — Linux kernel | Select, configure, compile and boot a source-built kernel | Outstanding |
 | 3 — RPP hardware support | Validate dedicated Linux device tree and open-source drivers for display, controls, audio, storage, power, Wi-Fi and other hardware; resolve firmware dependencies | Outstanding |
@@ -38,19 +38,35 @@ Stages are learning and validation milestones, not a fixed dependency graph. Wor
 
 ## What has been achieved
 
-The legacy U-Boot candidate is source-built and has passed physical boot logo, Linux startup and charging display tests on Green, including a clean compilation from the published source bundle. The independently packaged early firmware still depends on Rockchip binary DDR initialization, miniloader and trusted firmware; the Linux payload and boot filesystem are stock-derived. The published legacy implementation is a valuable reference, not the final open-source boot chain.
+The source-built mainline U-Boot RPP port and TF-A boot path replaced binary
+DDR initialization and miniloader for the demonstrated boot. The dedicated
+board configuration, source-built display driver, embedded logo, zero
+countdown, direct SD boot, clean Linux display handoff and 250 ms panel
+settling delay have passed physical validation on Green. See
+[open boot v1](bootloader/open-boot-v1.md),
+[open boot fast v1](bootloader/open-boot-fast-v1.md), and the
+[display milestone](bootloader/open-boot-display-v1.md).
 
-- [Physical validation](bootloader/physical-validation.md)
-- [Clean build](bootloader/clean-build.md)
-- [Validated legacy U-Boot sources](../sources/u-boot/validated/)
+`dev/open-boot-power-v1` adds host-compiled fail-closed policy logic. It does
+not yet configure charging, measure the RPP battery, show charging graphics,
+or implement off-mode charging. The research audit found no authoritative
+RPP battery limits, NTC/shunt details, or calibration basis. These are
+documented blockers for Green validation, not values to infer from RG351
+configuration. See the [power candidate](bootloader/open-boot-power-v1.md)
+and [RK817 audit](power/rk817-audit.md).
 
-The next implementation, open boot v1, uses mainline U-Boot v2026.10 and TF-A LTS v2.12.15, both pinned, with a dedicated RPP board configuration. It successfully handed off to stock Linux on Green and the installed boot-region checksum matched the compiled padded image. The three proprietary early firmware binaries were eliminated for this test. See [open boot v1](bootloader/open-boot-v1.md) for the evidence, build procedure and limitations.
+The stock Linux diagnostic payload remains temporary. There is not yet a
+complete independently built Linux system or a clean end-to-end reproducible
+SD-image build.
 
-## Next milestone: complete open boot hardware support
+## Next milestones
 
-Freeze and publish the exact first working source bundle; establish a clean build and repeated boot validation. Port and validate the RPP display, boot logo, power management, charging and battery protection. Minimize inherited features and audit licensing and firmware inputs. Then construct an independent boot medium (stage 1C).
-
-The stock diagnostic payload is temporary. The working headless boot does not establish safe charging or low-battery behavior, complete source-built Linux, or independently reproducible system images.
+Obtain authoritative RPP battery and board electrical documentation, then
+supervise read-only PMIC and calibrated meter observations on Green. Only
+after the battery limits and readings are reviewed should charging control,
+charging graphics, low-battery boot protection, charger-removal shutdown, and
+Linux gauge handoff be activated. Independently construct the boot medium
+(stage 1C), then build the kernel and minimal userspace.
 
 ## Final release gate
 

@@ -44,9 +44,19 @@ Open source also means making the build process transparent: a clean checkout an
 
 ## Current status
 
-A dedicated mainline U-Boot RPP port, with source-built DDR3 TPL, SPL and Trusted Firmware-A BL31, successfully booted the stock Linux diagnostic payload on Green. The complete installed early boot region was verified against the compiled image. No proprietary early boot firmware binaries are needed for this demonstrated boot path.
+A dedicated mainline U-Boot RPP port with source-built TPL, SPL and TF-A BL31
+successfully booted the stock Linux diagnostic payload on Green. The dedicated
+RPP board configuration, embedded logo, zero countdown, direct SD boot, clean
+display handoff, and 250 ms panel settling delay are physically validated.
+See [open boot fast v1](docs/bootloader/open-boot-fast-v1.md).
 
-See [open boot v1: design, build and physical validation](docs/bootloader/open-boot-v1.md). Display and charging support, clean-build reproduction, licensing review and independent SD image construction remain outstanding. The earlier legacy boot chain remains a reference and recovery mechanism. A complete source-built Linux image has not yet been established.
+The `open-boot-power-v1` branch contains a host-compiled, host-tested
+fail-closed policy model. It is not electrically validated and does not yet
+activate charging, battery measurement, off-mode charging, or charging graphics. RPP
+battery limits and calibration are documented blockers. See the
+[candidate record](docs/bootloader/open-boot-power-v1.md) and
+[RK817 research audit](docs/power/rk817-audit.md). A complete independently
+built Linux image has not yet been established.
 
 See the **[project charter and roadmap](docs/ROADMAP.md)** for acceptance criteria, stage status and the remaining blockers.
 
