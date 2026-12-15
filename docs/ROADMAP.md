@@ -29,7 +29,7 @@ The immutable silicon Boot ROM is outside project control and is the explicit ex
 | 1A — Reference boot chain | Identify and reconstruct the stock layout, build RPP-specific legacy U-Boot and its external device tree, validate boot and charge behavior | Functional milestone achieved |
 | 1B — Open early firmware | Replace binary DDR initialization, miniloader and BL31; validate RPP-specific bootloader hardware support | Source-built TPL, SPL, TF-A and mainline U-Boot; display and fast-boot milestones physically validated on Green; power candidate remains electrically unvalidated |
 | 1C — Independent boot medium | Construct partition table, boot filesystem, configuration and complete source-built boot chain without cloning or extracting stock image; validate handoff to a test payload | Outstanding |
-| 2 — Linux kernel | Select, configure, compile and boot a source-built kernel | Outstanding |
+| 2 — Linux kernel | Select, configure, compile and boot a source-built kernel | Open Kernel V1 physically validated on Green |
 | 3 — RPP hardware support | Validate dedicated Linux device tree and open-source drivers for display, controls, audio, storage, power, Wi-Fi and other hardware; resolve firmware dependencies | Outstanding |
 | 4 — Minimal Linux environment | Source-built initramfs, userspace, initialization and required hardware services | Outstanding |
 | 5 — Independent OS image | Document and automate image generation, first-boot expansion, installation, recovery and clean-build hardware validation | Outstanding |
@@ -75,3 +75,17 @@ be considered. Independently construct the boot medium
 ## Final release gate
 
 All required replaceable software and assets have public, appropriately licensed sources, no stock image or proprietary downloadable firmware is required for construction, a clean documented build produces a working RPP image, and hardware validation demonstrates that the platform is usable independently of any frontend. Explicitly document remaining limitations and do not advertise full source openness until these criteria are met.
+
+## Open Kernel V1 — December 15, 2026
+
+Linux 6.18.68 and BusyBox 1.38.0 booted successfully
+on Green on the first physical attempt.
+
+All four CPU cores, memory, GPIO initialization,
+early UART, ttyS2 and interactive userspace validated.
+
+See [Open Kernel V1](../sources/linux/open-kernel-v1/README.md).
+
+Next: incremental hardware enablement and independent
+boot-medium construction. Automatic battery control
+remains inhibited.
