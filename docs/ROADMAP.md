@@ -27,7 +27,7 @@ The immutable silicon Boot ROM is outside project control and is the explicit ex
 | Stage | Objective | Status |
 | --- | --- | --- |
 | 1A — Reference boot chain | Identify and reconstruct the stock layout, build RPP-specific legacy U-Boot and its external device tree, validate boot and charge behavior | Functional milestone achieved |
-| 1B — Open early firmware | Investigate and replace binary DDR initialization, miniloader and BL31 with source-built stages; assess mainline U-Boot and Trusted Firmware-A | Next |
+| 1B — Open early firmware | Replace binary DDR initialization, miniloader and BL31; validate RPP-specific bootloader hardware support | First Linux handoff passed; display, charging and qualification outstanding |
 | 1C — Independent boot medium | Construct partition table, boot filesystem, configuration and complete source-built boot chain without cloning or extracting stock image; validate handoff to a test payload | Outstanding |
 | 2 — Linux kernel | Select, configure, compile and boot a source-built kernel | Outstanding |
 | 3 — RPP hardware support | Validate dedicated Linux device tree and open-source drivers for display, controls, audio, storage, power, Wi-Fi and other hardware; resolve firmware dependencies | Outstanding |
@@ -44,13 +44,13 @@ The legacy U-Boot candidate is source-built and has passed physical boot logo, L
 - [Clean build](bootloader/clean-build.md)
 - [Validated legacy U-Boot sources](../sources/u-boot/validated/)
 
-Chapter 1 is therefore reopened at stage 1B. The previous Chapter 1 completion statement applies only to the reference functional milestone, not complete source ownership.
+The next implementation, open boot v1, uses mainline U-Boot v2026.10 and TF-A LTS v2.12.15, both pinned, with a dedicated RPP board configuration. It successfully handed off to stock Linux on Green and the installed boot-region checksum matched the compiled padded image. The three proprietary early firmware binaries were eliminated for this test. See [open boot v1](bootloader/open-boot-v1.md) for the evidence, build procedure and limitations.
 
-## Next milestone: source-built early boot
+## Next milestone: complete open boot hardware support
 
-Investigate the RK3326/PX30-compatible source implementations of DDR initialization (e.g. U-Boot TPL), secondary loader (e.g. U-Boot SPL) and secure monitor (e.g. Trusted Firmware-A BL31). Mainline U-Boot is a candidate, not a commitment. Confirm support for the actual RPP memory configuration, boot media and board peripherals before selecting a design. The existing display and charging work provides hardware evidence to guide any port. A source-built candidate must be tested on Green before it can replace the reference.
+Freeze and publish the exact first working source bundle; establish a clean build and repeated boot validation. Port and validate the RPP display, boot logo, power management, charging and battery protection. Minimize inherited features and audit licensing and firmware inputs. Then construct an independent boot medium (stage 1C).
 
-Byte-for-byte repeatability, independent-host validation, low-battery and fault-path testing, and full licensing audit of the reference remain outstanding. These are not silently treated as passed.
+The stock diagnostic payload is temporary. The working headless boot does not establish safe charging or low-battery behavior, complete source-built Linux, or independently reproducible system images.
 
 ## Final release gate
 
