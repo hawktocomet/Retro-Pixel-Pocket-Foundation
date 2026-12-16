@@ -1,0 +1,23 @@
+dir /bin 0755 0 0
+dir /dev 0755 0 0
+dir /proc 0755 0 0
+dir /sys 0755 0 0
+dir /tmp 1777 0 0
+nod /dev/console 0600 0 0 c 5 1
+nod /dev/null 0666 0 0 c 1 3
+file /init /home/hawk/rpp-kernel-dev/open-kernel-v2-restart/init 0755 0 0
+file /bin/busybox /home/hawk/rpp-kernel-dev/open-kernel-v2-restart/busybox-1.38.0/busybox 0755 0 0
+slink /bin/sh busybox 0777 0 0
+slink /bin/cat busybox 0777 0 0
+slink /bin/ls busybox 0777 0 0
+slink /bin/echo busybox 0777 0 0
+slink /bin/mount busybox 0777 0 0
+slink /bin/umount busybox 0777 0 0
+slink /bin/mkdir busybox 0777 0 0
+slink /bin/uname busybox 0777 0 0
+slink /bin/dmesg busybox 0777 0 0
+slink /bin/free busybox 0777 0 0
+slink /bin/ps busybox 0777 0 0
+slink /bin/setsid busybox 0777 0 0
+slink /bin/cttyhack busybox 0777 0 0
+slink /bin/reboot busybox 0777 0 0
