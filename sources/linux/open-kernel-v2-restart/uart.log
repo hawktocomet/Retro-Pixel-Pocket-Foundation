@@ -1,0 +1,13 @@
+DDR3, 333MHz
+U-Boot SPL 2026.10-dirty (Dec 16 2026 - 00:00:00 +0000)
+U-Boot 2026.10-dirty (Dec 16 2026 - 00:00:00 +0000)
+Linux version 6.18.68 (foundation@rpp) (aarch64-linux-gnu-gcc (GCC) 16.2.0, GNU ld (GNU Binutils) 2.47) #1 SMP Mon Dec 14 10:16:32 AM UTC 2026
+Open Kernel V2 - Restart Candidate
+BusyBox v1.38.0 (2026-12-15 22:28:09 EST) built-in shell (ash)
+reboot: Restarting system
+DDR3, 333MHz
+U-Boot SPL 2026.10-dirty (Dec 16 2026 - 00:00:00 +0000)
+U-Boot 2026.10-dirty (Dec 16 2026 - 00:00:00 +0000)
+[    0.000000] Linux version 4.4.189 (li@wulz-rk3326) (gcc version 13.2.0 (GCC) ) #3 SMP Tue Dec 2 10:42:52 CST 2025
+4.4.189
+[   32.219371] reboot: Power down
